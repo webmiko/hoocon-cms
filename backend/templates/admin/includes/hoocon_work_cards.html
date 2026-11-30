@@ -1,0 +1,65 @@
+{% load static %}
+{% if cards %}
+{% if show_selection %}
+<p class="hoocon-wl__select-row">
+  <button type="button" class="hoocon-wl__select-all" id="hoocon-cards-select-all">Выбрать все</button>
+</p>
+{% endif %}
+<ul class="hoocon-wl__cards">
+  {% for card in cards %}
+    <li class="hoocon-wl__card{% if card.urgent %} hoocon-wl__card--urgent{% endif %}">
+      {% if show_selection %}
+        <label class="hoocon-wl__select" title="Выбрать для массового действия">
+          <input type="checkbox" class="action-select" name="_selected_action" value="{{ card.pk }}">
+          <span class="visually-hidden">Выбрать</span>
+        </label>
+      {% endif %}
+      {% if card.avatar %}
+        <span class="hoocon-wl__avatar" aria-hidden="true">{{ card.avatar }}</span>
+      {% endif %}
+      <div class="hoocon-wl__main">
+        <div class="hoocon-wl__head">
+          <h3 class="hoocon-wl__title">
+            <a href="{{ card.url }}" class="hoocon-wl__open">{{ card.title }}</a>
+          </h3>
+          {% if card.waiting %}
+            <span class="hoocon-wl__waiting" title="Сколько ждёт">ждёт {{ card.waiting }}</span>
+          {% endif %}
+        </div>
+        {% if card.subtitle %}<p class="hoocon-wl__subtitle">{{ card.subtitle }}</p>{% endif %}
+        {% if card.text %}<p class="hoocon-wl__text">{{ card.text }}</p>{% endif %}
+        {% if card.chips %}
+          <p class="hoocon-wl__chips">
+            {% for chip in card.chips %}{% if chip.url %}<a class="hoocon-wl__chip hoocon-wl__chip--link{% if chip.cls %} {{ chip.cls }}{% endif %}" href="{{ chip.url }}">{{ chip.label }}</a>{% else %}<span class="hoocon-wl__chip{% if chip.cls %} {{ chip.cls }}{% endif %}">{{ chip.label }}</span>{% endif %}{% endfor %}
+          </p>
+        {% endif %}
+      </div>
+      <div class="hoocon-wl__actions">
+        {% if card.primary_post %}
+          <button
+            type="button"
+            class="hoocon-wl__btn hoocon-wl__btn--primary"
+            data-hoocon-post-action="{{ card.primary_url }}"
+          >{{ card.primary_label }}</button>
+        {% else %}
+          <a class="hoocon-wl__btn hoocon-wl__btn--primary" href="{{ card.primary_url }}">{{ card.primary_label }}</a>
+        {% endif %}
+        {% if card.secondary_url %}
+          {% if card.secondary_post %}
+            <button
+              type="button"
+              class="hoocon-wl__btn hoocon-wl__btn--ghost"
+              data-hoocon-post-action="{{ card.secondary_url }}"
+            >{{ card.secondary_label }}</button>
+          {% else %}
+            <a class="hoocon-wl__btn hoocon-wl__btn--ghost" href="{{ card.secondary_url }}">{{ card.secondary_label }}</a>
+          {% endif %}
+        {% endif %}
+      </div>
+    </li>
+  {% endfor %}
+</ul>
+{% else %}
+{% include "unfold/helpers/empty_results.html" %}
+{% endif %}
+<script src="{% static 'admin/js/hoocon-work-cards.js' %}?v={{ STATIC_VERSION }}" defer></script>

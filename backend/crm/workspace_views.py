@@ -50,6 +50,20 @@ def workspace_home(request: HttpRequest) -> HttpResponse:
     return TemplateResponse(request, "admin/workspace.html", context)
 
 
+def _safe_next(request: HttpRequest) -> str:
+    """Local ``next`` the list posts so a failed claim returns where it started.
+
+    Anything that is not a same-host relative path is dropped — open redirect
+    is not a feature.
+    """
+    from django.utils.http import url_has_allowed_host_and_scheme
+
+    raw = (request.POST.get("next") or "").strip()
+    if raw and raw.startswith("/") and url_has_allowed_host_and_scheme(raw, allowed_hosts={request.get_host()}):
+        return raw
+    return ""
+
+
 @require_POST
 def take_lead(request: HttpRequest, lead_id: int) -> HttpResponse:
     """Claim a lead from the queue and open it. Same rules as the list action."""
@@ -64,7 +78,8 @@ def take_lead(request: HttpRequest, lead_id: int) -> HttpResponse:
     _lead, taken = take_lead_in_work(lead, request.user)
     if not taken:
         messages.warning(request, "Эту заявку уже взял другой менеджер.")
-        return redirect("crm-workspace")
+        back = _safe_next(request)
+        return redirect(back) if back else redirect("crm-workspace")
     return redirect(reverse("admin:leads_lead_change", args=[lead.pk]))
 
 
@@ -261,6 +276,7 @@ def take_chat(request: HttpRequest, chat_id: int) -> HttpResponse:
     if not request.user.has_perm("supportchat.change_conversation"):
         raise PermissionDenied
     chat = _chat_or_404(chat_id)
+    mine = False
     with transaction.atomic():
         locked = Conversation.objects.select_for_update().get(pk=chat.pk)
         if locked.status == ConversationStatus.CLOSED:
@@ -270,6 +286,13 @@ def take_chat(request: HttpRequest, chat_id: int) -> HttpResponse:
         elif locked.assignee_id is None:
             assign_conversation(locked, cast(Any, request.user), actor=cast(Any, request.user))
             messages.success(request, "Диалог ваш. Ответьте клиенту.")
+            mine = True
+        else:
+            mine = True
+    if not mine:
+        back = _safe_next(request)
+        if back:
+            return redirect(back)
     return redirect(reverse("admin:supportchat_conversation_change", args=[chat.pk]))
 
 

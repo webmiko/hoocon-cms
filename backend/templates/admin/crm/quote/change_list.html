@@ -1,7 +1,7 @@
 {% extends "admin/change_list.html" %}
-{% load static %}
+{% load static hoocon_work_cards unfold_list %}
 
-{% block bodyclass %}{{ block.super }} hoocon-lead-board hoocon-quote-board{% endblock %}
+{% block bodyclass %}{{ block.super }} {% if hoocon_quote_view != "rows" %}hoocon-lead-board hoocon-quote-board{% endif %} hoocon-work-list{% endblock %}
 
 {% block object-tools-items %}
   <li class="hoocon-lead-view-tool">
@@ -15,12 +15,17 @@
         href="{{ hoocon_quote_view_wall_url }}"
         class="{% if hoocon_quote_view == 'wall' %}is-active{% endif %}"
         {% if hoocon_quote_view == 'wall' %}aria-current="page"{% endif %}
-      >Стена</a>
+      >Очередь</a>
       <a
         href="{{ hoocon_quote_view_kanban_url }}"
         class="{% if hoocon_quote_view == 'kanban' %}is-active{% endif %}"
         {% if hoocon_quote_view == 'kanban' %}aria-current="page"{% endif %}
       >Канбан</a>
+      <a
+        href="{{ hoocon_quote_view_rows_url }}"
+        class="{% if hoocon_quote_view == 'rows' %}is-active{% endif %}"
+        {% if hoocon_quote_view == 'rows' %}aria-current="page"{% endif %}
+      >Строки</a>
     </span>
   </li>
   {% if hoocon_sales_report_url %}
@@ -36,5 +41,17 @@
   <script>
     document.documentElement.dataset.hooconLeadView =
       "{{ hoocon_quote_view|default:'wall'|escapejs }}";
+    document.documentElement.dataset.hooconListView =
+      "{{ hoocon_quote_view|default:'wall'|escapejs }}";
   </script>
+{% endblock %}
+
+{% block result_list %}
+  {% include "unfold/helpers/change_list_actions.html" %}
+  {% if hoocon_quote_view == 'kanban' or hoocon_quote_view == 'rows' %}
+    <div class="hoocon-wl__kanban-only">{% unfold_result_list cl %}</div>
+    <div class="hoocon-wl__phone-cards">{% hoocon_work_cards cl.result_list "quote" %}</div>
+  {% else %}
+    {% hoocon_work_cards cl.result_list "quote" %}
+  {% endif %}
 {% endblock %}

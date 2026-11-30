@@ -1,7 +1,7 @@
 {% extends "admin/change_list.html" %}
-{% load static %}
+{% load static hoocon_work_cards unfold_list %}
 
-{% block bodyclass %}{{ block.super }} hoocon-lead-board{% endblock %}
+{% block bodyclass %}{{ block.super }} {% if hoocon_lead_view != "rows" %}hoocon-lead-board{% endif %} hoocon-work-list{% endblock %}
 
 {% block object-tools-items %}
   <li class="hoocon-admin-push-tool">
@@ -18,12 +18,17 @@
         href="{{ hoocon_lead_view_wall_url }}"
         class="{% if hoocon_lead_view == 'wall' %}is-active{% endif %}"
         {% if hoocon_lead_view == 'wall' %}aria-current="page"{% endif %}
-      >Стена</a>
+      >Очередь</a>
       <a
         href="{{ hoocon_lead_view_kanban_url }}"
         class="{% if hoocon_lead_view == 'kanban' %}is-active{% endif %}"
         {% if hoocon_lead_view == 'kanban' %}aria-current="page"{% endif %}
       >Канбан</a>
+      <a
+        href="{{ hoocon_lead_view_rows_url }}"
+        class="{% if hoocon_lead_view == 'rows' %}is-active{% endif %}"
+        {% if hoocon_lead_view == 'rows' %}aria-current="page"{% endif %}
+      >Строки</a>
     </span>
   </li>
   {% if hoocon_leads_stats_url %}
@@ -39,9 +44,21 @@
   <script>
     document.documentElement.dataset.hooconLeadView =
       "{{ hoocon_lead_view|default:'wall'|escapejs }}";
+    document.documentElement.dataset.hooconListView =
+      "{{ hoocon_lead_view|default:'wall'|escapejs }}";
   </script>
   <link rel="stylesheet"
     href="{% static 'admin/css/hoocon-webpush.css' %}?v={{ STATIC_VERSION }}">
   <script src="{% static 'admin/js/hoocon-admin-webpush.js' %}?v={{ STATIC_VERSION }}" defer></script>
   <script src="{% static 'admin/js/hoocon-admin-leads-board.js' %}?v={{ STATIC_VERSION }}" defer></script>
+{% endblock %}
+
+{% block result_list %}
+  {% include "unfold/helpers/change_list_actions.html" %}
+  {% if hoocon_lead_view == 'kanban' or hoocon_lead_view == 'rows' %}
+    <div class="hoocon-wl__kanban-only">{% unfold_result_list cl %}</div>
+    <div class="hoocon-wl__phone-cards">{% hoocon_work_cards cl.result_list "lead" %}</div>
+  {% else %}
+    {% hoocon_work_cards cl.result_list "lead" %}
+  {% endif %}
 {% endblock %}

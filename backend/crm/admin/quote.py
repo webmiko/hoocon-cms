@@ -176,12 +176,12 @@ class QuoteAdmin(ScopedForeignKeyMixin, OpenChangeLinkMixin, ModelAdmin):
         extra["hoocon_sales_report_url"] = reverse("admin:crm_client_sales_report")
         original = request.GET.copy()
         raw_view = (original.get("view") or "").strip().lower()
-        if raw_view in {"wall", "kanban"}:
+        if raw_view in {"wall", "kanban", "rows"}:
             view = raw_view
             request.session["hoocon_quote_view"] = view
         else:
             view = (request.session.get("hoocon_quote_view") or "wall").strip().lower()
-            if view not in {"wall", "kanban"}:
+            if view not in {"wall", "kanban", "rows"}:
                 view = "wall"
         filter_params = original.copy()
         filter_params.pop("view", None)
@@ -189,9 +189,12 @@ class QuoteAdmin(ScopedForeignKeyMixin, OpenChangeLinkMixin, ModelAdmin):
         wall_params["view"] = "wall"
         kanban_params = filter_params.copy()
         kanban_params["view"] = "kanban"
+        rows_params = filter_params.copy()
+        rows_params["view"] = "rows"
         extra["hoocon_quote_view"] = view
         extra["hoocon_quote_view_wall_url"] = f"?{wall_params.urlencode()}"
         extra["hoocon_quote_view_kanban_url"] = f"?{kanban_params.urlencode()}"
+        extra["hoocon_quote_view_rows_url"] = f"?{rows_params.urlencode()}"
         request.GET = filter_params  # type: ignore[assignment]
         extra["hoocon_tabs"] = self._list_tabs(request)
         return super().changelist_view(request, extra_context=extra)

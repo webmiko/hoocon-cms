@@ -1330,12 +1330,12 @@ class LeadAdmin(
 
         original = request.GET.copy()
         raw_view = (original.get("view") or "").strip().lower()
-        if raw_view in {"wall", "kanban"}:
+        if raw_view in {"wall", "kanban", "rows"}:
             view = raw_view
             request.session["hoocon_lead_view"] = view
         else:
             view = (request.session.get("hoocon_lead_view") or "wall").strip().lower()
-            if view not in {"wall", "kanban"}:
+            if view not in {"wall", "kanban", "rows"}:
                 view = "wall"
 
         raw_sort = (original.get("lead_sort") or "").strip().lower()
@@ -1361,9 +1361,12 @@ class LeadAdmin(
         wall_params["view"] = "wall"
         kanban_params = sort_params.copy()
         kanban_params["view"] = "kanban"
+        rows_params = sort_params.copy()
+        rows_params["view"] = "rows"
         extra["hoocon_lead_view"] = view
         extra["hoocon_lead_view_wall_url"] = f"?{wall_params.urlencode()}"
         extra["hoocon_lead_view_kanban_url"] = f"?{kanban_params.urlencode()}"
+        extra["hoocon_lead_view_rows_url"] = f"?{rows_params.urlencode()}"
         extra["hoocon_lead_sort_options"] = self._lead_changelist_sort_options(
             request,
             sort_params,
