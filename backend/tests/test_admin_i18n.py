@@ -134,11 +134,16 @@ def test_sku_changelist_has_open_button() -> None:
     assert "Артикулы" in client.get("/admin/").content.decode()
 
 
+@pytest.mark.django_db
 def test_project_ui_strings_have_no_unexpected_english() -> None:
     """Model/Admin RU labels must not leak English words (allowlist only).
 
     Catches developer English in verbose_name / help_text / choices /
     fieldset copy so managers see a fully Russian Admin.
+
+    django_db: inspect.getmembers triggers admin properties (unfold media →
+    get_list_filter) that legitimately query the DB once any earlier test
+    has hit a changelist and left ``request`` on the admin singleton.
     """
     failures: list[str] = []
 

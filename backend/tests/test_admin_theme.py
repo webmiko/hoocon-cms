@@ -1229,7 +1229,7 @@ def test_lead_dossier_keeps_the_fieldset_stack_gap() -> None:
 def test_desktop_rows_view_is_a_table_and_phones_keep_cards() -> None:
     """«Строки» fills the list column. The phone toggle stays hidden and the list stays cards."""
     extras = _EXTRAS_CSS.read_text(encoding="utf-8")
-    phone = extras.split("@media (max-width: 767px) {\n  .hoocon-list-view-toggle {", 1)[1].split("}", 1)[0]
+    phone = extras.split("@media (max-width: 767px) {\n  .hoocon-list-view-toggle,", 1)[1].split("}", 1)[0]
     assert "display: none" in phone
     marker = 'html[data-hoocon-list-view="rows"] body.hoocon-os27 #content-main'
     assert marker in extras

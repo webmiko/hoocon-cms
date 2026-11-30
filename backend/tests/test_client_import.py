@@ -511,8 +511,9 @@ def test_company_and_client_lists_keep_cards_or_rows(client) -> None:
 
     again = client.get(companies)
     assert 'data-hoocon-list-view="rows"' in again.content.decode()
+    # Each section remembers its own choice: rows in companies must not flip contacts.
     people = client.get(clients)
-    assert 'data-hoocon-list-view="rows"' in people.content.decode()
+    assert 'data-hoocon-list-view="cards"' in people.content.decode()
 
     junk = client.get(f"{companies}?view=kanban")
     assert 'data-hoocon-list-view="rows"' in junk.content.decode()

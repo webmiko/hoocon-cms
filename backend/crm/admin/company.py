@@ -274,7 +274,7 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
         if client_admin.has_view_permission(request):
             extra["client_export_url"] = reverse("admin:crm_client_export_clients")
             extra["client_people_url"] = reverse("admin:crm_client_changelist")
-        extra.update(remember_list_view(request))
+        extra.update(remember_list_view(request, "company"))
         extra["hoocon_tabs"] = self._list_tabs(request)
         return super().changelist_view(request, extra_context=extra)
 
@@ -409,6 +409,7 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
 
         return (
             scope_company_directory_for_manager(super().get_queryset(request), request.user)
+            .select_related("assignee")
             .prefetch_related("work_labels")
             .annotate(
                 _members_count=Count("members", distinct=True),

@@ -28,11 +28,13 @@ _EXTRAS_CSS = Path(__file__).resolve().parents[1] / "static" / "admin" / "css" /
 
 
 def _row(html: str, marker: str) -> str:
+    """The work card ``<li>`` carrying the marker — the list is cards now, not table rows."""
     start = html.find(marker)
     assert start != -1, marker
-    tr_start = html.rfind("<tr", 0, start)
-    tr_end = html.find("</tr>", start)
-    return html[tr_start:tr_end]
+    li_start = html.rfind('<li class="hoocon-wl__card', 0, start)
+    assert li_start != -1, marker
+    li_end = html.find("</li>", start)
+    return html[li_start:li_end]
 
 
 def _call(
@@ -175,7 +177,6 @@ def test_lead_changelist_marks_site_form_and_call_outcome() -> None:
     # The title is the temporary name once. The name column is the phone:
     # a ModelAdmin method called ``name`` is skipped, because ``name`` is a field.
     assert missed_row.count(missed_title) == 1
-    assert 'class="field-contact_name"' in missed_row or "field-contact_name" in missed_row
     assert missed_row.count("+7 987 285-77-01") == 2
     assert "hoocon-lead-origin--missed" in missed_row
     assert "Звонок принят" not in missed_row

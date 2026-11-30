@@ -827,11 +827,11 @@ def test_admin_conversation_inbox_messenger_row_markup() -> None:
     page = client.get(reverse("admin:supportchat_conversation_changelist"))
     assert page.status_code == 200
     html = page.content.decode()
-    assert "hoocon-support-inbox" in html
-    assert "hoocon-inbox-avatar" in html
-    assert "hoocon-inbox-name" in html
-    assert "hoocon-inbox-preview" in html
-    assert "hoocon-inbox-unread" in html
+    assert "hoocon-wl__card" in html
+    assert "hoocon-wl__avatar" in html
+    assert "hoocon-wl__title" in html
+    assert "hoocon-wl__text" in html
+    assert "непрочитано: 2" in html
     assert "Привет из списка" in html
 
 

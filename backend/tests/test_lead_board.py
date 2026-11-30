@@ -282,13 +282,13 @@ def test_lead_changelist_renders_header_hamburger_markup() -> None:
     )
     client = Client()
     client.force_login(admin_user)
-    html = client.get("/admin/leads/lead/?view=wall").content.decode()
+    html = client.get("/admin/leads/lead/?view=kanban").content.decode()
     assert "hoocon-lead-status--new" in html
     assert "hoocon-lead-status--in_progress" in html
     assert "hoocon-lead-status--done" in html
     assert "hoocon-admin-leads-board.js" in html
     assert "hoocon-lead-board" in html
-    assert 'data-hoocon-lead-view="wall"' in html
+    assert 'data-hoocon-lead-view="kanban"' in html
 
 
 @pytest.mark.django_db

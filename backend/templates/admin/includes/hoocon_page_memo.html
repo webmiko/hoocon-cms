@@ -18,6 +18,16 @@
   <p class="hoocon-page-memo__title">Для чего эта страница</p>
   <p>Коммерческие предложения. «Черновики» ещё не ушли клиенту: откройте и нажмите «Выдать клиенту». «Ждут ответа» — клиент получил КП и думает. Когда ответит, смените статус.</p>
 </aside>
+{% elif opts.model_name == "order" %}
+<aside class="hoocon-page-memo" aria-label="Памятка: заказы">
+  <p class="hoocon-page-memo__title">Для чего эта страница</p>
+  <p>Заказы в производстве и отгрузке. Следите за процентом готовности и датой отгрузки: если срок вышел — свяжитесь с клиентом и обновите статус.</p>
+</aside>
+{% elif opts.model_name == "rmacase" %}
+<aside class="hoocon-page-memo" aria-label="Памятка: рекламации">
+  <p class="hoocon-page-memo__title">Для чего эта страница</p>
+  <p>Проблемы клиентов с товаром. Новую рекламацию разберите в первую очередь: клиент ждёт решения, а не молчания.</p>
+</aside>
 {% elif opts.model_name == "conversation" %}
 <aside class="hoocon-page-memo" aria-label="Памятка: сообщения">
   <p class="hoocon-page-memo__title">Для чего эта страница</p>

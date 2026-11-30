@@ -116,13 +116,13 @@ def test_lead_changelist_has_open_button_and_new_badge() -> None:
     response = client.get("/admin/leads/lead/")
     assert response.status_code == 200
     html = response.content.decode()
-    assert "hoocon-lead-status--new" in html
-    assert "hoocon-admin-lead-open" in html
+    assert 'class="hoocon-wl__cards"' in html
+    assert "Взять в работу" in html
     assert "Открыть" in html
     assert "hoocon-lead-board" in html
     assert "hoocon-lead-view-toggle" in html
     assert "hoocon-admin-leads-board.js" in html
-    assert "Стена" in html
+    assert "Очередь" in html
     assert "Канбан" in html
     assert "view=kanban" in html
     # Default board order: status blocks, newest first within each block.

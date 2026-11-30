@@ -124,6 +124,7 @@ class OrderAdmin(OpenChangeLinkMixin, ModelAdmin):
     list_display = ("number", "client", "status", "progress", "planned_ship_date", "created_at")
     list_display_links = ("number",)
     list_filter = ("status", "carrier")
+    list_before_template = "admin/includes/hoocon_page_memo.html"
     search_fields = ("number", "client__email", "client__company", "track_number")
     list_select_related = ("client", "quote")
     inlines = (OrderItemInline,)
@@ -147,6 +148,14 @@ class OrderAdmin(OpenChangeLinkMixin, ModelAdmin):
         qs = scope_orders_for_manager(super().get_queryset(request), request.user)
         return filter_autocomplete_by_client(request, qs)
 
+    def changelist_view(self, request: HttpRequest, extra_context: Any = None) -> Any:
+        """Cards/rows toggle like the other CRM lists."""
+        from crm.admin.list_view import remember_list_view
+
+        extra = dict(extra_context or {})
+        extra.update(remember_list_view(request, "order"))
+        return super().changelist_view(request, extra_context=extra)
+
 
 @admin.register(RmaCase)
 class RmaCaseAdmin(OpenChangeLinkMixin, ModelAdmin):
@@ -154,6 +163,7 @@ class RmaCaseAdmin(OpenChangeLinkMixin, ModelAdmin):
 
     list_display = ("id", "subject", "client", "status", "serial_number", "created_at")
     list_filter = ("status",)
+    list_before_template = "admin/includes/hoocon_page_memo.html"
     search_fields = ("subject", "client__email", "serial_number")
     readonly_fields = ("client", "photo_link", "created_at", "updated_at")
     list_select_related = ("client", "order")
@@ -173,6 +183,14 @@ class RmaCaseAdmin(OpenChangeLinkMixin, ModelAdmin):
             return qs
         visible = scope_clients_for_manager(Client.objects.all(), request.user).values("pk")
         return qs.filter(client_id__in=visible)
+
+    def changelist_view(self, request: HttpRequest, extra_context: Any = None) -> Any:
+        """Cards/rows toggle like the other CRM lists."""
+        from crm.admin.list_view import remember_list_view
+
+        extra = dict(extra_context or {})
+        extra.update(remember_list_view(request, "rmacase"))
+        return super().changelist_view(request, extra_context=extra)
 
     def get_urls(self) -> list[Any]:
         """Scoped staff download endpoint for the defect photo."""

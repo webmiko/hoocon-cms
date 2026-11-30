@@ -3752,9 +3752,11 @@ body:not(.hoocon-support-inbox) #changelist
   background: var(--hoocon-primary);
 }
 
-/* Phone keeps cards. The toggle is a desktop choice. */
+/* Phone keeps cards. The toggles are a desktop choice: on a phone
+   «Канбан» and «Строки» would show the same cards and look selected. */
 @media (max-width: 767px) {
-  .hoocon-list-view-toggle {
+  .hoocon-list-view-toggle,
+  .hoocon-lead-view-toggle {
     display: none;
   }
 }
@@ -4763,4 +4765,344 @@ body.hoocon-pinned-companies .hoocon-pinned-manager__cards a:hover {
   font-size: var(--hoocon-chip-font);
   font-weight: 600;
   text-decoration: none;
+}
+
+/* === Рабочие карточки списков CRM (подход «Мой день») ===
+ * Одна карточка = один объект = одно главное действие.
+ * Заменяет таблицу полей на смысловую строку: кто, что, сколько ждёт, что делать. */
+.hoocon-wl__cards {
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  width: 100%;
+  max-width: 60rem;
+  margin: 0 0 1rem;
+  padding: 0;
+  list-style: none;
+}
+
+.hoocon-wl__card {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.65rem 1rem;
+  padding: 0.85rem 1.1rem 0.9rem;
+  border: 1px solid var(--hoocon-glass-border, var(--hoocon-hairline));
+  border-radius: var(--hoocon-radius);
+  background: var(--hoocon-surface);
+  box-shadow: var(--hoocon-shadow-soft);
+}
+
+.hoocon-wl__card--urgent {
+  border-left: 3px solid var(--hoocon-primary);
+}
+
+.hoocon-wl__select {
+  position: relative;
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.hoocon-wl__select:hover,
+.hoocon-wl__select:focus-within {
+  opacity: 1;
+}
+
+.hoocon-wl__select input {
+  width: 1rem;
+  height: 1rem;
+  margin: 0;
+  accent-color: var(--hoocon-primary);
+  cursor: pointer;
+}
+
+.hoocon-wl__avatar {
+  align-items: center;
+  background: color-mix(in srgb, var(--hoocon-primary) 12%, var(--hoocon-surface));
+  border-radius: 50%;
+  color: var(--hoocon-primary);
+  display: inline-flex;
+  flex: 0 0 auto;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  height: 2.5rem;
+  justify-content: center;
+  margin: 0.125rem 0.25rem 0 0.125rem;
+  width: 2.5rem;
+}
+
+.hoocon-wl__select-row {
+  margin: 0 0 0.4rem;
+}
+
+.hoocon-wl__main {
+  flex: 1 1 20rem;
+  min-width: 0;
+  /* Above the stretched open-link overlay: phone/email stay copyable and
+     chip links clickable. The title link still opens the object. */
+  position: relative;
+  z-index: 1;
+}
+
+.hoocon-wl__select-all {
+  background: none;
+  border: none;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+  font-size: 0.8125rem;
+  padding: 0.25rem 0.5rem;
+  text-decoration: underline;
+  white-space: nowrap;
+}
+
+.hoocon-wl__select-all:hover {
+  text-decoration: none;
+}
+
+.hoocon-wl__chip--danger {
+  background: color-mix(in srgb, var(--color-red-600, #dc2626) 12%, transparent);
+  color: var(--color-red-700, #b91c1c);
+  font-weight: 600;
+}
+
+.hoocon-wl__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.3rem 0.75rem;
+}
+
+.hoocon-wl__title {
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.hoocon-wl__open {
+  color: var(--hoocon-ink);
+  text-decoration: none;
+}
+
+.hoocon-wl__open:hover {
+  color: var(--hoocon-primary);
+}
+
+/* Cover the whole card with the title link click area, except action buttons. */
+.hoocon-wl__open::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.hoocon-wl__actions,
+.hoocon-wl__select {
+  z-index: 1;
+}
+
+.hoocon-wl__waiting {
+  color: var(--hoocon-quiet);
+  font-size: 0.8rem;
+  white-space: nowrap;
+}
+
+.hoocon-wl__card--urgent .hoocon-wl__waiting {
+  color: var(--hoocon-primary);
+  font-weight: 600;
+}
+
+.hoocon-wl__subtitle {
+  margin: 0.15rem 0 0;
+  font-size: 0.875rem;
+  font-weight: 550;
+  color: var(--hoocon-ink);
+}
+
+.hoocon-wl__text {
+  margin: 0.3rem 0 0;
+  color: var(--hoocon-quiet);
+  font-size: 0.85rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.hoocon-wl__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 0.45rem;
+  margin: 0.45rem 0 0;
+}
+
+.hoocon-wl__chip {
+  padding: 0.12rem 0.55rem;
+  border: 1px solid var(--hoocon-hairline);
+  border-radius: 999px;
+  background: var(--hoocon-surface-muted);
+  color: var(--hoocon-quiet);
+  font-size: 0.75rem;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+
+.hoocon-wl__actions {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.4rem;
+  margin-left: auto;
+  position: relative;
+}
+
+.hoocon-wl__btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 2.2rem;
+  padding: 0.35rem 0.95rem;
+  border-radius: var(--hoocon-radius-btn, 0.5rem);
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  border: 1px solid transparent;
+}
+
+.hoocon-wl__btn--primary {
+  background: var(--hoocon-primary);
+  color: #fff;
+  border-color: var(--hoocon-primary);
+}
+
+.hoocon-wl__btn--primary:hover,
+.hoocon-wl__btn--primary:focus-visible {
+  background: var(--hoocon-primary-hover, var(--hoocon-primary));
+  color: #fff;
+}
+
+.hoocon-wl__btn--primary:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.hoocon-wl__btn--ghost {
+  background: transparent;
+  color: var(--hoocon-quiet);
+  border-color: var(--hoocon-hairline);
+}
+
+.hoocon-wl__btn--ghost:hover,
+.hoocon-wl__btn--ghost:focus-visible {
+  color: var(--hoocon-ink);
+  border-color: var(--hoocon-quiet);
+}
+
+.dark .hoocon-wl__btn--primary {
+  color: #fff;
+}
+
+@media (max-width: 767px) {
+  .hoocon-wl__actions {
+    flex-direction: row;
+    flex-wrap: wrap;
+    width: 100%;
+    margin-left: 0;
+  }
+
+  .hoocon-wl__btn {
+    flex: 1 1 auto;
+  }
+}
+
+.hoocon-wl__empty {
+  max-width: 34rem;
+  margin: 0 0 1rem;
+  padding: 1.2rem 1.3rem;
+  border: 1px dashed var(--hoocon-hairline);
+  border-radius: var(--hoocon-radius);
+  color: var(--hoocon-quiet);
+  font-size: 0.9rem;
+  text-align: center;
+}
+
+.hoocon-wl__chip--link {
+  position: relative;
+  z-index: 1;
+  color: var(--hoocon-primary);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.hoocon-wl__chip--link:hover {
+  text-decoration: underline;
+}
+
+/* The lead-origin classes carry their own colors from the board styles;
+   inside a chip they should keep the chip shape, not the board inline look. */
+.hoocon-wl__chip.hoocon-lead-origin {
+  margin: 0;
+}
+
+.visually-hidden {
+  position: absolute !important;
+  width: 1px !important;
+  height: 1px !important;
+  padding: 0 !important;
+  margin: -1px !important;
+  overflow: hidden !important;
+  clip: rect(0 0 0 0) !important;
+  white-space: nowrap !important;
+  border: 0 !important;
+}
+
+/* Kanban is a desktop board; phones get the same semantic work cards instead
+   of the stacked field-table (the board JS itself is desktop-only there). */
+@media (max-width: 767px) {
+  .hoocon-wl__kanban-only {
+    display: none !important;
+  }
+}
+
+@media (min-width: 768px) {
+  .hoocon-wl__phone-cards {
+    display: none !important;
+  }
+}
+
+/* === Единая ширина рабочих списков CRM ===
+ * Все разделы используют ширину окна, как стена заявок: без центральной
+ * «колонки чтения» — это рабочие инструменты, а не статьи. */
+body.hoocon-work-list #content.container,
+body.hoocon-work-list #content,
+body.hoocon-work-list #content-main {
+  max-width: none !important;
+  width: 100% !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box;
+}
+
+body.hoocon-work-list .hoocon-wl__cards {
+  max-width: none;
+}
+
+/* На очень широких экранах карточки выстраиваются в две колонки —
+   больше работы видно без прокрутки. */
+@media (min-width: 1200px) {
+  body.hoocon-work-list .hoocon-wl__cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(30rem, 1fr));
+    align-items: start;
+  }
+
+  body.hoocon-work-list .hoocon-wl__empty {
+    grid-column: 1 / -1;
+  }
 }

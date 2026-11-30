@@ -1,9 +1,12 @@
 {% extends "admin/change_list.html" %}
-{% load static %}
+{% load static hoocon_work_cards unfold_list %}
 
-{% block bodyclass %}{{ block.super }} hoocon-support-inbox{% endblock %}
+{% block bodyclass %}{{ block.super }} hoocon-support-inbox hoocon-work-list{% endblock %}
 
 {% block object-tools-items %}
+  <li class="hoocon-list-view-tool">
+    {% include "admin/includes/hoocon_list_view_toggle.html" %}
+  </li>
   <li class="hoocon-admin-push-tool">
     {% include "admin/includes/hoocon_webpush_toggle.html" %}
   </li>
@@ -21,6 +24,10 @@
 
 {% block extrahead %}
   {{ block.super }}
+  <script>
+    document.documentElement.dataset.hooconListView =
+      "{{ hoocon_list_view|default:'cards'|escapejs }}";
+  </script>
   <link rel="stylesheet"
     href="{% static 'admin/css/hoocon-support-messenger.css' %}?v={{ STATIC_VERSION }}">
   <link rel="stylesheet"
@@ -80,4 +87,14 @@
       });
     })();
   </script>
+{% endblock %}
+
+{% block result_list %}
+  {% include "unfold/helpers/change_list_actions.html" %}
+  {% if hoocon_list_view == 'rows' %}
+    <div class="hoocon-wl__kanban-only">{% unfold_result_list cl %}</div>
+    <div class="hoocon-wl__phone-cards">{% hoocon_work_cards cl.result_list "conversation" %}</div>
+  {% else %}
+    {% hoocon_work_cards cl.result_list "conversation" %}
+  {% endif %}
 {% endblock %}

@@ -517,6 +517,9 @@ class ConversationAdmin(LabeledToggleMixin, OpenChangeLinkMixin, ModelAdmin):
                 "count": stats["count"],
                 "avg": round(float(stats["avg"]), 1),
             }
+        from crm.admin.list_view import remember_list_view
+
+        extra.update(remember_list_view(request, "conversation"))
         extra["hoocon_tabs"] = self._list_tabs(request)
         return super().changelist_view(request, extra)
 
