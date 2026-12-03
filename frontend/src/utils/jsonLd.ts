@@ -4,6 +4,7 @@
  * Spec: ПЛАН §6 Iter 4 — F9; БЗ SEO-индексация-SPA.md; security-baseline §3.
  */
 
+import { WAREHOUSE_LOCATION } from "../content/warehouseLocation";
 import { catalogPathForSku } from "./catalogPaths";
 import { absoluteOgImageUrl } from "./seoMeta";
 
@@ -94,10 +95,15 @@ export function buildHomeJsonLd(
       "@context": "https://schema.org",
       "@type": "Organization",
       name: SITE_NAME,
+      legalName: WAREHOUSE_LOCATION.companyName,
       url: SITE_URL,
       logo: `${SITE_URL}/og-image.png`,
       email: "sales@hoocon.ru",
       telephone: "+78003505898",
+      address: {
+        "@type": "PostalAddress",
+        ...WAREHOUSE_LOCATION.postalAddress,
+      },
     },
     {
       "@context": "https://schema.org",

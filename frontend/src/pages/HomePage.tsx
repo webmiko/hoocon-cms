@@ -40,6 +40,11 @@ const ProductPickerQuiz = lazyWithChunkReload(() =>
     default: m.ProductPickerQuiz,
   })),
 );
+const WarehouseLocationSection = lazyWithChunkReload(() =>
+  import("../components/WarehouseLocationSection").then((m) => ({
+    default: m.WarehouseLocationSection,
+  })),
+);
 
 /**
  * First sentence of a category description for the directions card.
@@ -698,6 +703,20 @@ export function HomePage() {
       <DeferredMount rootMargin={BELOW_FOLD_MARGIN} minHeight={640}>
         <HomePartnersSection />
         <HomeDeliverySection />
+      </DeferredMount>
+
+      <DeferredMount
+        id="sklad"
+        className={styles.warehouseAnchor}
+        rootMargin={BELOW_FOLD_MARGIN}
+        hashIds={["sklad"]}
+        minHeight={520}
+      >
+        <Suspense
+          fallback={<SectionPlaceholder label="Загрузка карты проезда…" />}
+        >
+          <WarehouseLocationSection />
+        </Suspense>
       </DeferredMount>
 
       <DeferredMount rootMargin={BELOW_FOLD_MARGIN} minHeight={280}>
