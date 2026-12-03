@@ -843,6 +843,12 @@
   transform: scale(0.98);
 }
 
+.warehouseAnchor {
+  scroll-margin-top: calc(
+    var(--masthead-height) + var(--header-height) + var(--space-md)
+  );
+}
+
 .faqList {
   display: flex;
   flex-direction: column;
@@ -964,6 +970,11 @@
 
   .directionMedia {
     min-height: 140px;
+  }
+
+  /* Мастхед скрыт на телефоне — якорь отсчитывается только от шапки. */
+  .warehouseAnchor {
+    scroll-margin-top: calc(var(--header-height) + var(--space-md));
   }
 }
 
