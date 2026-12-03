@@ -3,7 +3,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
-import { buildProductJsonLd } from "./jsonLd";
+import { buildHomeJsonLd, buildProductJsonLd } from "./jsonLd";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const skuPage = readFileSync(join(here, "..", "pages", "SkuDetailPage.tsx"), "utf8");
@@ -33,5 +33,23 @@ describe("buildProductJsonLd offers", () => {
 
   it("PDP passes the displayed variant stock into JSON-LD", () => {
     expect(skuPage).toMatch(/buildProductJsonLd\(\{[\s\S]*?in_stock: Boolean\(displayInStock\)/);
+  });
+});
+
+describe("buildHomeJsonLd", () => {
+  it("includes legal PostalAddress on Organization", () => {
+    const blocks = buildHomeJsonLd();
+    const org = blocks.find((block) => block["@type"] === "Organization");
+    expect(org).toMatchObject({
+      legalName: "ООО «Хогон»",
+      address: {
+        "@type": "PostalAddress",
+        postalCode: "143440",
+        addressCountry: "RU",
+        addressRegion: "Московская область",
+        addressLocality: "г. о. Красногорск, пгт Путилково",
+        streetAddress: "тер. Гринвуд, стр. 7, помещ. 98 (3-й этаж)",
+      },
+    });
   });
 });
