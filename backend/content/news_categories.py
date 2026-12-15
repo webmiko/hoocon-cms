@@ -34,6 +34,7 @@ NEWS_SLUG_TO_CATEGORY: dict[str, str] = {
     "mir-klimata-2026-hoocon": CATEGORY_MEROPRIYATIYA,
     "hoocon-airvent-2026": CATEGORY_MEROPRIYATIYA,
     "hoocon-airvent-2027": CATEGORY_MEROPRIYATIYA,
+    "hva230-5uq-airvent-2027": CATEGORY_MEROPRIYATIYA,
     "partner-snizhenie-cen-022026": CATEGORY_KOMPANIYA,
 }
 
