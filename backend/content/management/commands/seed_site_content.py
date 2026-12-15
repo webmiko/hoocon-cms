@@ -710,6 +710,11 @@ _NEWS_AIRVENT_2027_TITLE = "AIRVent 2027: участие Hoocon"
 # Official exhibition og:image (AV27_1200x630.png, airventmoscow.ru).
 _NEWS_AIRVENT_2027_COVER = _FIXTURES_DIR / "news_airvent_2027_cover.webp"
 
+_NEWS_HVA230_AIRVENT_SLUG = "hva230-5uq-airvent-2027"
+_NEWS_HVA230_AIRVENT_TITLE = "Hoocon выходит на онлайн-защиту AIRVent 2027 с приводом HVA230-5UQ"
+_NEWS_HVA230_AIRVENT_COVER = _FIXTURES_DIR / "news_hva_5uq_airvent_2027_cover.webp"
+_NEWS_HVA230_AIRVENT_BODY = (_FIXTURES_DIR / "news_hva230_5uq_airvent_2027.html").read_text(encoding="utf-8").strip()
+
 NEWS_AIRVENT_2027_BODY = f"""
 <p>Компания <strong>Hoocon</strong> (ООО «Хогон») планирует участие в
 международной выставке <strong>AIRVent&nbsp;2027</strong> — отраслевом форуме
@@ -981,6 +986,30 @@ class Command(BaseCommand):
                 save=True,
             )
             self.stdout.write(f"news {_NEWS_AIRVENT_2027_SLUG}: cover from fixture")
+
+        hva_airvent, hva_airvent_created = News.objects.update_or_create(
+            slug=_NEWS_HVA230_AIRVENT_SLUG,
+            defaults={
+                "title": _NEWS_HVA230_AIRVENT_TITLE,
+                "body": _NEWS_HVA230_AIRVENT_BODY,
+                "is_published": True,
+            },
+        )
+        if hva_airvent.published_at is None:
+            hva_airvent.published_at = now
+            hva_airvent.save(update_fields=["published_at", "updated_at"])
+        self.stdout.write(
+            f"news {hva_airvent.slug}: {'created' if hva_airvent_created else 'updated'}",
+        )
+        if _NEWS_HVA230_AIRVENT_COVER.is_file():
+            from django.core.files.base import ContentFile
+
+            hva_airvent.cover.save(
+                _NEWS_HVA230_AIRVENT_COVER.name,
+                ContentFile(_NEWS_HVA230_AIRVENT_COVER.read_bytes()),
+                save=True,
+            )
+            self.stdout.write(f"news {_NEWS_HVA230_AIRVENT_SLUG}: cover from fixture")
 
         from content.news_categories import assign_news_categories, ensure_categories
 

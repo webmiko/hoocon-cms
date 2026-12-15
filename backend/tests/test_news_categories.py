@@ -50,6 +50,7 @@ def test_ensure_and_assign_known_slugs() -> None:
     assert category_slug_for_news("launch-hva-5nm") == CATEGORY_PRODUKTY
     assert category_slug_for_news("article-x") == CATEGORY_STATI
     assert category_slug_for_news("hoocon-airvent-2027") == CATEGORY_MEROPRIYATIYA
+    assert category_slug_for_news("hva230-5uq-airvent-2027") == CATEGORY_MEROPRIYATIYA
     assert category_slug_for_news("unknown") == CATEGORY_KOMPANIYA
 
     updated = assign_news_categories()
