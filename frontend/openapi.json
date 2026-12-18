@@ -2484,7 +2484,7 @@
             },
             "post": {
                 "operationId": "telephony_novosystem_events_create",
-                "description": "Accept JSON or form body; secret via body ``token`` or ``X-Webhook-Token``.",
+                "description": "Accept JSON or form body. UIS puts the secret in ``?token=``.",
                 "tags": [
                     "telephony"
                 ],

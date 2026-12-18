@@ -1562,7 +1562,7 @@ export interface paths {
         /** @description UIS can send the same notification as GET. */
         get: operations["telephony_novosystem_events_retrieve"];
         put?: never;
-        /** @description Accept JSON or form body; secret via body ``token`` or ``X-Webhook-Token``. */
+        /** @description Accept JSON or form body. UIS puts the secret in ``?token=``. */
         post: operations["telephony_novosystem_events_create"];
         delete?: never;
         options?: never;

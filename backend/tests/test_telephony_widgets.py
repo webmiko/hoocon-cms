@@ -436,9 +436,52 @@ def test_uis_http_error_surfaces_api_message() -> None:
 
 
 @pytest.mark.django_db
-def test_uis_webhook_url_quotes_secret(client: Any, django_user_model: Any) -> None:
-    """Секрет вебхука не попадает в URL на странице интеграций (только X-Webhook-Token)."""
+def test_novosystem_webhook_accepts_token_from_notification_url(client: Any) -> None:
+    """UIS кладёт секрет в ?token= адреса. Без этого журнал отвечает 403 и звонок не пишется."""
+    _enable_uis()
+    body = {
+        "call_session_id": "9101",
+        "direction": "in",
+        "contact_phone_number": "79161112233",
+    }
+    rejected = client.post(
+        "/api/telephony/novosystem/events/?token=wrong",
+        body,
+        content_type="application/json",
+    )
+    assert rejected.status_code == 403
+    _assert_uis_webhook_is_uncacheable(rejected)
+    assert not Call.objects.filter(entry_id="uis:9101").exists()
+
+    accepted = client.post(
+        "/api/telephony/novosystem/events/?token=hook-secret",
+        body,
+        content_type="application/json",
+    )
+    assert accepted.status_code == 200
+    _assert_uis_webhook_is_uncacheable(accepted)
+    assert Call.objects.filter(entry_id="uis:9101").exists()
+
+    encoded = client.post(
+        "/api/telephony/novosystem/events/?token=a%26b%2Bc",
+        {**body, "call_session_id": "9102"},
+        content_type="application/json",
+    )
+    assert encoded.status_code == 403
     _enable_uis(secret="a&b+c")
+    encoded = client.post(
+        "/api/telephony/novosystem/events/?token=a%26b%2Bc",
+        {**body, "call_session_id": "9102"},
+        content_type="application/json",
+    )
+    assert encoded.status_code == 200
+    assert Call.objects.filter(entry_id="uis:9102").exists()
+
+
+@pytest.mark.django_db
+def test_integrations_page_does_not_embed_webhook_secret(client: Any, django_user_model: Any) -> None:
+    """Секрет вебхука не попадает в HTML «Интеграций», даже в раскрываемый блок."""
+    _enable_uis(secret="a&b+c-very-secret")
     user = django_user_model.objects.create_superuser(
         username="pbx-secret",
         email="pbx-secret@example.com",
@@ -446,25 +489,13 @@ def test_uis_webhook_url_quotes_secret(client: Any, django_user_model: Any) -> N
     )
     client.force_login(user)
     html = client.get(reverse("admin:sitesettings_sitesettings_changelist")).content.decode()
-    assert "token=a%26b%2Bc" not in html
-    assert "token=a&b" not in html
-    assert "X-Webhook-Token" in html
-
-
-@pytest.mark.django_db
-def test_uis_webhook_secret_hidden_until_revealed(client: Any, django_user_model: Any) -> None:
-    """URL вебхука на интеграциях не содержит секрет (ни в summary, ни в code)."""
-    _enable_uis(secret="very-secret-token")
-    user = django_user_model.objects.create_superuser(
-        username="pbx-mask",
-        email="pbx-mask@example.com",
-        password="password12",
-    )
-    client.force_login(user)
-    html = client.get(reverse("admin:sitesettings_sitesettings_changelist")).content.decode()
-    assert "very-secret-token" not in html
-    assert "token=••••" not in html
+    assert "a&b+c-very-secret" not in html
+    assert "a&amp;b+c-very-secret" not in html
+    assert "very-secret" not in html
+    assert "a%26b%2Bc" not in html
     assert "/api/telephony/novosystem/events/" in html
+    assert "?token=" in html
+    assert "X-Webhook-Token" not in html
 
 
 @pytest.mark.django_db
@@ -474,6 +505,33 @@ def test_novosystem_webhook_non_ascii_token_is_403(client: Any) -> None:
     body = {"call_session_id": "9100", "direction": "in", "token": "секрет"}
     response = client.post("/api/telephony/novosystem/events/", body, content_type="application/json")
     assert response.status_code == 403
+
+
+def _assert_uis_webhook_is_uncacheable(response: Any) -> None:
+    """Секрет в ?token= не кэшируется и не уходит Referer-ом."""
+    assert response["Referrer-Policy"] == "no-referrer"
+    assert response["Cache-Control"] == "no-store"
+
+
+@pytest.mark.django_db
+def test_novosystem_webhook_headers_cover_bad_json_and_get(client: Any) -> None:
+    """400 на битом JSON и GET с секретом в адресе тоже без кэша и без Referer."""
+    _enable_uis()
+    bad = client.post(
+        "/api/telephony/novosystem/events/?token=hook-secret",
+        data=b"{",
+        content_type="application/json",
+    )
+    assert bad.status_code == 400
+    _assert_uis_webhook_is_uncacheable(bad)
+
+    got = client.get(
+        "/api/telephony/novosystem/events/",
+        {"token": "hook-secret", "call_session_id": "9103", "direction": "in"},
+    )
+    assert got.status_code == 200
+    _assert_uis_webhook_is_uncacheable(got)
+    assert Call.objects.filter(entry_id="uis:9103").exists()
 
 
 def test_uis_recording_label_is_not_mango() -> None:
