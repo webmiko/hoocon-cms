@@ -32,9 +32,8 @@ def _telephony_widgets(request: HttpRequest, site: SiteSettings) -> list[dict[st
     hidden card: the template and the save view only know this list.
     """
     uis_on, uis_token, uis_phone, uis_secret = novosystem_settings(site)
-    webhook_base = request.build_absolute_uri(reverse("novosystem-events"))
-    webhook = webhook_base
-    webhook_masked = webhook_base
+    # Секрет в HTML не печатаем. В кабинете UIS он уже стоит в ?token= адреса.
+    webhook = request.build_absolute_uri(reverse("novosystem-events"))
 
     def status(enabled: bool, ready: bool) -> tuple[str, str]:
         if enabled and ready:
@@ -59,10 +58,10 @@ def _telephony_widgets(request: HttpRequest, site: SiteSettings) -> list[dict[st
             "token_mask": _SAVED_FIELD_MASK if uis_token else "",
             "secret_mask": _SAVED_FIELD_MASK if uis_secret else "",
             "webhook_url": webhook,
-            "webhook_url_masked": webhook_masked,
             "hint": (
                 "В ЛК UIS: API Базовый набор, белый IP сервера, HTTP-уведомление POST на URL выше. "
-                "Секрет вебхука — заголовок X-Webhook-Token (не в query). "
+                "Секрет UIS передаёт как ?token= в этом адресе; заголовок он не шлёт. "
+                "На странице секрет не показывается. Уже сохранённый адрес с ?token= не заменяйте. "
                 "ID сотрудника — в карточке пользователя."
             ),
         },

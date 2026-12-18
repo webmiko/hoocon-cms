@@ -65,17 +65,25 @@ class NovosystemEventsView(APIView):
     throttle_scope = "novosystem_webhook"
 
     def post(self, request: Request) -> Response:
-        """Accept JSON or form body; secret via body ``token`` or ``X-Webhook-Token``."""
+        """Accept JSON or form body. UIS puts the secret in ``?token=``."""
         return self._accept(request)
 
     def get(self, request: Request) -> Response:
         """UIS can send the same notification as GET."""
         return self._accept(request)
 
+    def finalize_response(self, request: Request, response: Response, *args: Any, **kwargs: Any) -> Response:
+        """?token= must not be cached or sent as Referer, including 400, 405 and 429."""
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Referrer-Policy"] = "no-referrer"
+        response["Cache-Control"] = "no-store"
+        return response
+
     def _accept(self, request: Request) -> Response:
         data = request.data if isinstance(request.data, dict) else {}
         query = request.query_params
-        token = str(data.get("token") or request.headers.get("X-Webhook-Token") or "")
+        # HTTP-уведомление UIS кладёт секрет в ?token=. Заголовок оно не присылает.
+        token = str(data.get("token") or query.get("token") or request.headers.get("X-Webhook-Token") or "")
         if not webhook_token_ok(token):
             logger.warning("novosystem_event_rejected")
             return Response({"ok": False}, status=status.HTTP_403_FORBIDDEN)
