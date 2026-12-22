@@ -126,7 +126,9 @@ jobs:
       - run: poetry run ruff format --check .
       - run: poetry run mypy config leads crm catalog content accounts analytics cabinet redirects search sitesettings social staff_api supportchat webpush manage.py
       - name: pip-audit (supply chain)
-        run: poetry run pip-audit --strict
+        # 2026-12-22: CVE-2026-137940 (PIL.ImageMath SIGFPE in pillow 13.0.0) has no upstream fix yet;
+        # ImageMath is unused in this repo. Remove once pillow > 13.0.0 ships.
+        run: poetry run pip-audit --strict --ignore-vuln CVE-2026-137940
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: ${{ env.NODE_VERSION }}

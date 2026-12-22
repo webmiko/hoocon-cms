@@ -86,8 +86,11 @@ fi
 
 # ── 5. pip-audit ─────────────────────────────────────────────
 # PyPI advisory API иногда таймаутится; OSV — запасной сервис (тот же --strict).
-if (cd "$BACKEND" && poetry run pip-audit --strict) >/dev/null 2>&1 \
-  || (cd "$BACKEND" && poetry run pip-audit --strict --vulnerability-service osv) >/dev/null 2>&1; then
+# 2026-12-22: CVE-2026-137940 — SIGFPE в PIL.ImageMath (pillow 13.0.0, фикс-версии ещё нет;
+# ImageMath в проекте не используется). Убрать флаг после выхода pillow > 13.0.0.
+PIP_AUDIT_FLAGS=(--strict --ignore-vuln CVE-2026-137940)
+if (cd "$BACKEND" && poetry run pip-audit "${PIP_AUDIT_FLAGS[@]}") >/dev/null 2>&1 \
+  || (cd "$BACKEND" && poetry run pip-audit "${PIP_AUDIT_FLAGS[@]}" --vulnerability-service osv) >/dev/null 2>&1; then
   ok "pip-audit — нет уязвимостей"
 else
   fail "pip-audit — есть уязвимости (cd backend && poetry run pip-audit --strict)"
