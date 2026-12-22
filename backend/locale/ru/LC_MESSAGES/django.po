@@ -63,6 +63,9 @@ msgstr "Добавить %(name)s"
 msgid "Add another %(model)s"
 msgstr "Добавить ещё %(model)s"
 
+msgid "Add another %(verbose_name)s"
+msgstr "Добавить ещё один %(verbose_name)s"
+
 msgid "Add row"
 msgstr "Добавить строку"
 
@@ -303,3 +306,273 @@ msgstr[0] "Найден <span class=\"font-medium text-important\">%(counter)s</
 msgstr[1] "Найдено <span class=\"font-medium text-important\">%(counter)s</span> результата за %(time)s с "
 msgstr[2] "Найдено <span class=\"font-medium text-important\">%(counter)s</span> результатов за %(time)s с "
 msgstr[3] "Найдено <span class=\"font-medium text-important\">%(counter)s</span> результатов за %(time)s с "
+
+# ── Unfold strings with no Russian catalog in the package ──
+
+msgid "Add new item"
+msgstr "Добавить запись"
+
+msgid "After you've created a user, you’ll be able to edit more user options."
+msgstr "После создания пользователя можно будет изменить остальные параметры."
+
+msgid "Below is a preview of data to be imported. If you are satisfied with the results, click 'Confirm import'"
+msgstr "Ниже предварительный просмотр импортируемых данных. Если всё верно, нажмите «Подтвердить импорт»"
+
+msgid "Bold"
+msgstr "Полужирный"
+
+msgid "Change History"
+msgstr "История изменений"
+
+msgid "Change reason"
+msgstr "Причина изменения"
+
+msgid "Changed by"
+msgstr "Кто изменил"
+
+msgid "Changes"
+msgstr "Изменения"
+
+msgid "Choose a date from the list below to revert to a previous version of this object"
+msgstr "Выберите дату из списка, чтобы вернуть предыдущую версию объекта"
+
+msgid "Choose file to upload"
+msgstr "Выберите файл"
+
+msgid "Click here to select the objects across all pages"
+msgstr "Нажмите, чтобы выбрать объекты на всех страницах"
+
+msgid "Code"
+msgstr "Код"
+
+msgid "Collapse"
+msgstr "Свернуть"
+
+msgid "Comment"
+msgstr "Комментарий"
+
+msgid "Confirm import"
+msgstr "Подтвердить импорт"
+
+msgid "Current file"
+msgstr "Текущий файл"
+
+msgid "Dataset not found. No action performed."
+msgstr "Набор данных не найден. Действие не выполнено."
+
+msgid "Date"
+msgstr "Дата"
+
+msgid "Date from"
+msgstr "Дата с"
+
+msgid "Date to"
+msgstr "Дата по"
+
+msgid "Default"
+msgstr "По умолчанию"
+
+msgid "Deleting %(class_name)s %(instance)s would require deleting the following protected related objects: %(related_objects)s"
+msgstr "Удаление %(class_name)s %(instance)s потребует удаления следующих защищённых связанных объектов: %(related_objects)s"
+
+msgid "Edit"
+msgstr "Изменить"
+
+msgid "Enter an URL"
+msgstr "Введите URL"
+
+msgid "Export"
+msgstr "Экспорт"
+
+msgid "Export %(len)s selected item."
+msgid_plural "Export %(len)s selected items."
+msgstr[0] "Экспорт %(len)s выбранной записи."
+msgstr[1] "Экспорт %(len)s выбранных записей."
+msgstr[2] "Экспорт %(len)s выбранных записей."
+msgstr[3] "Экспорт %(len)s выбранных записей."
+
+msgid "Field"
+msgstr "Поле"
+
+msgid "Field <strong class=\"font-semibold\">{field_name}</strong> is not an autocomplete field. Please add it to the `autocomplete_fields` list."
+msgstr "Поле <strong class=\"font-semibold\">{field_name}</strong> не является полем автодополнения. Добавьте его в список `autocomplete_fields`."
+
+msgid "Forgotten your password or username?"
+msgstr "Забыли пароль или имя пользователя?"
+
+msgid "From"
+msgstr "С"
+
+msgid "Group"
+msgstr "Группа"
+
+msgid "Group permissions"
+msgstr "Права группы"
+
+msgid "Heading"
+msgstr "Заголовок"
+
+msgid "Image preview"
+msgstr "Предпросмотр изображения"
+
+msgid "Import"
+msgstr "Импорт"
+
+msgid "Indent decrease"
+msgstr "Уменьшить отступ"
+
+msgid "Indent increase"
+msgstr "Увеличить отступ"
+
+msgid "Italic"
+msgstr "Курсив"
+
+msgid "Line number"
+msgstr "Номер строки"
+
+msgid "Link"
+msgstr "Ссылка"
+
+msgid "Manage group"
+msgstr "Управлять группой"
+
+msgid "Manage user"
+msgstr "Управлять пользователем"
+
+msgid "New"
+msgstr "Новое"
+
+msgid "New value"
+msgstr "Новое значение"
+
+msgid "Non field specific"
+msgstr "Общие"
+
+msgid "Not enough data."
+msgstr "Недостаточно данных."
+
+msgid "Nothing matched your search"
+msgstr "Поиск ничего не нашёл"
+
+msgid "Object"
+msgstr "Объект"
+
+msgid "Object permissions"
+msgstr "Права на объект"
+
+msgid "Old value"
+msgstr "Старое значение"
+
+msgid "Ordered list"
+msgstr "Нумерованный список"
+
+msgid "Paragraph"
+msgstr "Абзац"
+
+msgid "Please correct these errors in your data where possible, then reupload it using the form above."
+msgstr "Исправьте ошибки в данных и загрузите файл снова через форму выше."
+
+msgid "Quote"
+msgstr "Цитата"
+
+msgid "Raw passwords are not stored, so there is no way to see this user’s password, but you can change the password using <a href=\"{}\" class=\"text-primary-600 dark:text-primary-500\">this form</a>."
+msgstr "Пароли хранятся в закрытом виде, поэтому пароль этого пользователя посмотреть нельзя. Сменить его можно в <a href=\"{}\" class=\"text-primary-600 dark:text-primary-500\">этой форме</a>."
+
+msgid "Redo"
+msgstr "Повторить"
+
+msgid "Reset to default"
+msgstr "Сбросить"
+
+msgid "Return to site"
+msgstr "Вернуться на сайт"
+
+msgid "Revert"
+msgstr "Вернуть"
+
+msgid "Row"
+msgstr "Строка"
+
+msgid "Select currency"
+msgstr "Выберите валюту"
+
+msgid "Select format"
+msgstr "Выберите формат"
+
+msgid "Select value"
+msgstr "Выберите значение"
+
+msgid "Skipped"
+msgstr "Пропущено"
+
+msgid "Some rows failed to validate"
+msgstr "Некоторые строки не прошли проверку"
+
+msgid "Strike"
+msgstr "Зачёркнутый"
+
+msgid "This exporter will export the following fields"
+msgstr "Этот экспорт выгрузит следующие поля"
+
+msgid "This exporter will export the following fields: "
+msgstr "Этот экспорт выгрузит следующие поля: "
+
+msgid "This importer will import the following fields: "
+msgstr "Этот импорт загрузит следующие поля: "
+
+msgid "This object doesn't have a change history."
+msgstr "У этого объекта нет истории изменений."
+
+msgid "This object doesn’t have a change history. It probably wasn’t added via this admin site."
+msgstr "У этого объекта нет истории изменений. Возможно, его создали не через эту админку."
+
+msgid "To"
+msgstr "По"
+
+msgid "Underlined"
+msgstr "Подчёркнутый"
+
+msgid "Undo"
+msgstr "Отменить"
+
+msgid "Unlink"
+msgstr "Отвязать"
+
+msgid "Unordered list"
+msgstr "Маркированный список"
+
+msgid "Update"
+msgstr "Обновить"
+
+msgid "User permissions"
+msgstr "Права пользователя"
+
+msgid "Value"
+msgstr "Значение"
+
+msgid "View traceback"
+msgstr "Показать трассировку"
+
+msgid "Welcome"
+msgstr "Добро пожаловать"
+
+msgid "Welcome back to"
+msgstr "С возвращением в"
+
+msgid "You are authenticated as %(username)s, but are not authorized to access this page. Would you like to login to a different account?"
+msgstr "Вы вошли как %(username)s, но у этой учётной записи нет доступа к странице. Войти под другой учётной записью?"
+
+msgid "You can not create nested object without parent"
+msgstr "Нельзя создать вложенный объект без родителя"
+
+msgid "hide warning"
+msgstr "скрыть предупреждение"
+
+msgid "impersonate"
+msgstr "войти от имени"
+
+msgid "impersonate %(username)s"
+msgstr "войти от имени %(username)s"
+
+msgid "stop impersonating"
+msgstr "выйти из режима другого пользователя"

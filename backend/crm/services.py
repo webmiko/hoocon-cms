@@ -954,6 +954,8 @@ def merge_clients(target: Client, sources: list[Client], *, actor: Any = None) -
                     setattr(target, field, getattr(source, field))
             if source.company_ref_id and target.company_ref_id is None:
                 target.company_ref_id = source.company_ref_id
+            if source.branch_id and target.branch_id is None and target.company_ref_id == source.company_ref_id:
+                target.branch_id = source.branch_id
             if source.assignee_id and target.assignee_id is None:
                 target.assignee_id = source.assignee_id
             if source.notes:

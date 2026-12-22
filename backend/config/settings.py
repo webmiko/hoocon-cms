@@ -279,6 +279,12 @@ AUTH_PASSWORD_VALIDATORS = [
 ]
 
 LANGUAGE_CODE = "ru-ru"
+# Only Russian is offered. LocaleMiddleware otherwise follows the browser
+# Accept-Language, and an English browser leaves Unfold chrome in English
+# next to hardcoded Russian model names («Add another клиента»).
+LANGUAGES = [
+    ("ru", "Русский"),
+]
 TIME_ZONE = "Europe/Moscow"
 USE_I18N = True
 USE_TZ = True

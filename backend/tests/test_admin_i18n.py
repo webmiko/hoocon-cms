@@ -320,3 +320,59 @@ def test_unfold_empty_results_strings_russian() -> None:
             gettext("This page yielded into no results. Create a new item or reset your filters.")
             == "На этой странице нет результатов. Создайте запись или сбросьте фильтры."
         )
+
+
+def test_unfold_chrome_strings_missing_from_package_are_russian() -> None:
+    """Unfold strings with no Russian catalog resolve through the project locale."""
+    from django.utils import translation
+    from django.utils.translation import gettext
+
+    with translation.override("ru"):
+        assert gettext("Add another %(model)s") == "Добавить ещё %(model)s"
+        assert gettext("Add another %(verbose_name)s") == "Добавить ещё один %(verbose_name)s"
+        assert gettext("Select value") == "Выберите значение"
+        assert gettext("Choose file to upload") == "Выберите файл"
+        assert gettext("Click here to select the objects across all pages") == (
+            "Нажмите, чтобы выбрать объекты на всех страницах"
+        )
+        assert gettext("Return to site") == "Вернуться на сайт"
+        assert gettext("Welcome back to") == "С возвращением в"
+
+
+@pytest.mark.django_db
+def test_admin_stays_russian_when_browser_asks_for_english() -> None:
+    """English Accept-Language must not mix Unfold chrome with Russian model names.
+
+    Managers with an English browser otherwise see «Add another клиента»:
+    the model verbose name is hardcoded Russian, the button comes from gettext.
+    """
+    from crm.models import Company
+
+    admin_user = User.objects.create_superuser(
+        username="admin-en-browser",
+        email="admin-en-browser@example.com",
+        password="password12",
+    )
+    company = Company.objects.create(name="Фирма для языка")
+    client = Client()
+    client.force_login(admin_user)
+    english = {"HTTP_ACCEPT_LANGUAGE": "en-US,en;q=0.9"}
+
+    change_html = client.get(
+        f"/admin/crm/company/{company.pk}/change/",
+        **english,
+    ).content.decode()
+    assert "Add another" not in change_html
+    assert "Добавить ещё один" in change_html
+    assert "Select value" not in change_html
+    assert "Выберите значение" in change_html
+
+    add_client_html = client.get("/admin/crm/client/add/", **english).content.decode()
+    assert "Choose file to upload" not in add_client_html
+    assert "Выберите файл" in add_client_html
+
+    login_html = Client().get("/admin/login/", **english).content.decode()
+    assert "Return to site" not in login_html
+    assert "Вернуться на сайт" in login_html
+    assert "Светлая" in login_html
+    assert ">Light<" not in login_html

@@ -9,7 +9,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import Q, QuerySet
 
 from config.logging_utils import setup_logger
-from crm.models import Client, Company, CompanyMember
+from crm.models import Client, Company, CompanyBranch, CompanyMember
 
 logger = setup_logger("hoocon.crm")
 
@@ -98,6 +98,22 @@ def ensure_company_ref(client: Client) -> Company | None:
         client.company_ref = org
     _ensure_member(org, client)
     return org
+
+
+def pin_client_to_branch(client: Client) -> None:
+    """Drop a branch that does not belong to the person's company.
+
+    The company link stays the authority. A branch of another firm must not
+    move the person and must not leak that firm's requisites onto a quote.
+    """
+    if not client.pk or not client.branch_id:
+        return
+    branch_company_id = CompanyBranch.objects.filter(pk=client.branch_id).values_list("company_id", flat=True).first()
+    if branch_company_id is not None and client.company_ref_id == branch_company_id:
+        return
+    Client.objects.filter(pk=client.pk).update(branch=None)
+    client.branch_id = None
+    client.branch = None
 
 
 def _ensure_member(org: Company, client: Client) -> None:
@@ -316,10 +332,13 @@ def merge_companies(
                 continue
             moved["clients"] += Client.objects.filter(company_ref=source).update(
                 company_ref=target,
+                company=target.name,
+                company_key=target.company_key,
             )
             moved["members"] += CompanyMember.objects.filter(company=source).update(
                 company=target,
             )
+            _move_branches(target, source)
             _absorb_outreach(target, source)
             source.delete()
         seen: set[tuple[int | None, int | None]] = set()
@@ -330,6 +349,27 @@ def merge_companies(
                 continue
             seen.add(key)
     return moved
+
+
+def _move_branches(target: Company, source: Company) -> None:
+    """Rehome branches before the source card is deleted.
+
+    ``CompanyBranch.company`` cascades, so a branch left on the source
+    would disappear with it. A same-name branch already on the target
+    keeps its row; people move onto that row.
+    """
+    for branch in list(CompanyBranch.objects.filter(company=source).order_by("pk")):
+        existing = CompanyBranch.objects.filter(company=target, name=branch.name).first()
+        if existing is None:
+            branch.company = target
+            branch.save(update_fields=["company", "updated_at"])
+            continue
+        Client.objects.filter(branch=branch).update(branch=existing)
+        for field_name in ("inn", "legal_address", "phone", "email", "city"):
+            if not getattr(existing, field_name) and getattr(branch, field_name):
+                setattr(existing, field_name, getattr(branch, field_name))
+        existing.save()
+        branch.delete()
 
 
 def _absorb_outreach(target: Company, source: Company) -> None:

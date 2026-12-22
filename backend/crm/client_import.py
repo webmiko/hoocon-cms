@@ -12,7 +12,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date
 from io import BytesIO
-from typing import Any, BinaryIO
+from typing import Any, BinaryIO, Literal, cast
 
 from django.core.exceptions import ValidationError
 from django.core.validators import EmailValidator
@@ -24,7 +24,17 @@ from openpyxl.styles import Font
 from openpyxl.worksheet.worksheet import Worksheet
 
 from config.logging_utils import setup_logger
-from crm.models import Client, Company, CompanyMember
+from crm.company_match import (
+    FOREIGN_BRANCH_ERROR,
+    FOREIGN_EXISTS_ERROR,
+    CompanyIntakeIndex,
+    _can_open_id,
+    allowed_company_ids,
+    ask_message,
+    attach_branch_from_intake,
+    exists_message,
+)
+from crm.models import Client, Company, CompanyBranch, CompanyMember
 from crm.outreach import CompanyProfile, apply_company_profile, ensure_work_labels, remember_client_plan
 from crm.work_labels import (
     extract_contact_name,
@@ -324,10 +334,10 @@ def _client_phone(phone: str) -> str:
 class _CompanyIndex:
     """Exact and legal-form-insensitive lookup for one import."""
 
-    def __init__(self) -> None:
+    def __init__(self, companies: Iterable[Company] | None = None) -> None:
         self.by_key: dict[str, Company] = {}
         self.by_loose: dict[str, Company] = {}
-        for org in Company.objects.all():
+        for org in companies if companies is not None else Company.objects.all():
             self.add(org)
 
     def add(self, org: Company) -> None:
@@ -575,7 +585,12 @@ def _apply_row(
     report: ClientImportReport,
     seen_emails: set[str],
     index: _CompanyIndex,
+    intake_index: CompanyIntakeIndex,
     assignee: Any | None = None,
+    decisions: dict[str, str] | None = None,
+    viewer: Any | None = None,
+    default_similar: Literal["ask", "separate", "branch"] = "ask",
+    allowed_ids: set[int] | None = None,
 ) -> None:
     """Insert contacts and fill the company card. An existing email is left as-is."""
     emails = row.emails
@@ -589,21 +604,74 @@ def _apply_row(
     fresh = [email for email in emails if not Client.objects.filter(email=email).exists()]
     if emails and not fresh:
         report.skipped_existing += len(emails)
+        if (decisions or {}).get(str(row.row_number), "") == "skip":
+            return
         if row.niche or row.website or row.city or row.region:
-            _refresh_existing_company(row, report, index)
+            _refresh_existing_company(row, report, index, intake_index, allowed_ids=allowed_ids)
         return
     made = 0
     touches = 0
     created_company = False
+    branch = None
+    decision = (decisions or {}).get(str(row.row_number), "")
+    check = intake_index.check(
+        name=row.company,
+        inn=row.inn,
+        phone=row.phone,
+        email="; ".join(row.emails),
+    )
+    used_default = False
+    if not decision and check.needs_choice and default_similar in {"separate", "branch"}:
+        decision = default_similar
+        used_default = True
+    if check.needs_choice:
+        if decision == "skip":
+            report.warnings.append(f"Строка {row.row_number}: пропущена по выбору пользователя.")
+            return
+        if decision not in {"separate", "branch"}:
+            report.bad_rows += 1
+            match = check.match
+            can_open = bool(match is not None and _can_open_id(match.company.pk, allowed_ids))
+            text = ask_message(match, can_open=can_open) if match is not None else ""
+            report.errors.append(f"Строка {row.row_number}: {text}")
+            return
+        if decision == "branch" and check.match is not None and not _can_open_id(check.match.company.pk, allowed_ids):
+            report.bad_rows += 1
+            report.errors.append(f"Строка {row.row_number}: {FOREIGN_BRANCH_ERROR}")
+            return
+        if used_default and check.match is not None:
+            label = "отдельная компания" if decision == "separate" else "филиал"
+            report.warnings.append(
+                f"Строка {row.row_number}: название похоже на уже существующую компанию — "
+                f"строка обработана как «{label}» по умолчанию.",
+            )
+    if check.exists and check.match is not None:
+        if not _can_open_id(check.match.company.pk, allowed_ids):
+            report.bad_rows += 1
+            report.errors.append(f"Строка {row.row_number}: {FOREIGN_EXISTS_ERROR}")
+            return
+        report.warnings.append(f"Строка {row.row_number}: {exists_message(check.match, can_open=True)}")
+    created_clients: list[Client] = []
+    org = None
     try:
         with transaction.atomic():
-            org, created_company = _company_for_row(row, index)
-            _fill_company(org, row, report)
+            org, created_company, branch = _company_for_row(
+                row,
+                index,
+                report,
+                check=check,
+                decision=decision,
+                allowed_ids=allowed_ids,
+            )
+            if not created_company:
+                org.refresh_from_db()
+            if branch is None:
+                _fill_company(org, row, report)
             _claim_company(org, assignee)
-            touches = apply_company_profile(org, _profile_from_row(row))
+            if branch is None:
+                touches = apply_company_profile(org, _profile_from_row(row))
             if org.company_key:
                 retarget_pin_to_card_owner(org.company_key)
-            index.add(org)
             for email in fresh:
                 client = Client(
                     name=row.name or "уточнить",
@@ -612,12 +680,15 @@ def _apply_row(
                     company=org.name,
                     notes=row.notes,
                     assignee=assignee,
+                    company_ref=org,
+                    branch=branch,
                 )
                 client.save()
                 CompanyMember.objects.filter(company=org, client=client, is_confirmed=False).update(
                     is_confirmed=True,
                 )
                 remember_client_plan(client, row.next_contact_on)
+                created_clients.append(client)
                 made += 1
     except IntegrityError as exc:
         _note_integrity(row, report, exc)
@@ -628,6 +699,15 @@ def _apply_row(
         return
     except _RowAbortedError:
         return
+    if org is not None:
+        index.add(org)
+        intake_index.register_company(org)
+        if created_company and allowed_ids is not None and org.pk is not None:
+            allowed_ids.add(org.pk)
+        if branch is not None:
+            intake_index.register_branch(org, branch)
+        for client in created_clients:
+            intake_index.register_client(org, client)
     report.created += made
     report.touches_created += touches
     if created_company:
@@ -636,21 +716,64 @@ def _apply_row(
         report.companies_reused += 1
 
 
-def _refresh_existing_company(row: _ClientRow, report: ClientImportReport, index: _CompanyIndex) -> None:
-    """A second workbook may only add niche, site and city. Contacts stay as they are."""
+def _refresh_existing_company(
+    row: _ClientRow,
+    report: ClientImportReport,
+    index: _CompanyIndex,
+    intake_index: CompanyIntakeIndex,
+    *,
+    allowed_ids: set[int] | None = None,
+) -> None:
+    """Enrich the card the row actually names. Never creates a company.
+
+    The email only tells us the contact exists; the row text decides which
+    firm gets the data. A branch contact takes at most its branch city, and
+    only when the row really is about that branch — a row naming the head
+    office enriches the head office instead.
+    """
+    row_key = normalize_company_label(row.company)
+    row_loose = loose_company_key(row.company)
+    existing = list(Client.objects.filter(email__in=row.emails).select_related("company_ref", "branch"))
+    branch_contact = next((person for person in existing if person.branch_id), None)
+    if branch_contact is not None:
+        parent = cast("Company | None", branch_contact.company_ref)
+        branch = cast("CompanyBranch | None", branch_contact.branch)
+        matches_branch = bool(
+            branch is not None
+            and (
+                (row_key and row_key == normalize_company_label(branch.name))
+                or (row_loose and row_loose == loose_company_key(branch.name))
+            ),
+        )
+        if matches_branch:
+            if (
+                parent is not None
+                and branch is not None
+                and _can_open_id(parent.pk, allowed_ids)
+                and row.city
+                and not branch.city
+            ):
+                branch.city = row.city[:80]
+                branch.save(update_fields=["city", "updated_at"])
+            return
+    org = index.find(row.company)
+    if org is None:
+        return
+    if not _can_open_id(org.pk, allowed_ids):
+        return
+    touches = 0
     try:
         with transaction.atomic():
-            org, created_company = _company_for_row(row, index)
+            org.refresh_from_db()
             _fill_company(org, row, report)
-            report.touches_created += apply_company_profile(org, _profile_from_row(row))
-            index.add(org)
+            touches = apply_company_profile(org, _profile_from_row(row))
     except IntegrityError as exc:
         _note_integrity(row, report, exc)
         return
-    if created_company:
-        report.companies_created += 1
-    else:
-        report.companies_reused += 1
+    index.add(org)
+    intake_index.register_company(org)
+    report.touches_created += touches
+    report.companies_reused += 1
 
 
 def _claim_company(org: Company, assignee: Any | None) -> None:
@@ -665,25 +788,65 @@ def _claim_company(org: Company, assignee: Any | None) -> None:
     if others.exclude(assignee_id=assignee.pk).exists():
         return
     org.assignee = assignee
+    org.save(update_fields=["assignee", "updated_at"])
 
 
-def _company_for_row(row: _ClientRow, index: _CompanyIndex) -> tuple[Company, bool]:
+def _maybe_expand_company_name(org: Company, incoming: str) -> None:
+    """A longer legal name wins: «ООО Ромашка» replaces «Ромашка» on reuse."""
+    incoming = incoming.strip()
+    if len(incoming) > len(org.name) and loose_company_key(incoming) == loose_company_key(org.name):
+        new_key = normalize_company_label(incoming)
+        if new_key and not Company.objects.exclude(pk=org.pk).filter(company_key=new_key).exists():
+            org.name = incoming
+            org.save()
+
+
+def _company_for_row(
+    row: _ClientRow,
+    index: _CompanyIndex,
+    report: ClientImportReport,
+    *,
+    check: Any | None = None,
+    decision: str = "",
+    allowed_ids: set[int] | None = None,
+) -> tuple[Company, bool, Any]:
     """Find by full key or without «ООО», otherwise create. A longer legal name wins."""
+    if check is not None and check.match is not None and (check.exists or decision == "branch"):
+        org = check.match.company
+        branch = check.match.branch
+        if decision == "branch":
+            # A contact row keeps phone and email on the person card: copied
+            # onto the branch they would read as firm contacts, not person ones.
+            company_only = not row.emails
+            branch = attach_branch_from_intake(
+                org,
+                name=row.company,
+                inn=row.inn,
+                legal_address=row.legal_address,
+                phone=row.phone if company_only else "",
+                email="; ".join(row.emails) if company_only else "",
+                city=row.city,
+            )
+        elif branch is None and check.exists:
+            org.refresh_from_db()
+            _maybe_expand_company_name(org, row.company)
+        return org, False, branch
+    if decision == "separate":
+        org = Company(name=row.company.strip())
+        org.save()
+        return org, True, None
     org = index.find(row.company)
+    if org is not None and not _can_open_id(org.pk, allowed_ids):
+        report.bad_rows += 1
+        report.errors.append(f"Строка {row.row_number}: {FOREIGN_EXISTS_ERROR}")
+        raise _RowAbortedError
     if org is None:
         org = Company(name=row.company.strip())
         org.save()
-        index.add(org)
-        return org, True
-    incoming = row.company.strip()
-    if len(incoming) > len(org.name) and loose_company_key(incoming) == loose_company_key(org.name):
-        new_key = normalize_company_label(incoming)
-        taken = Company.objects.exclude(pk=org.pk).filter(company_key=new_key).exists()
-        if not taken:
-            org.name = incoming
-            org.save()
-            index.add(org)
-    return org, False
+        return org, True, None
+    org.refresh_from_db()
+    _maybe_expand_company_name(org, row.company)
+    return org, False, None
 
 
 def _profile_from_row(row: _ClientRow) -> CompanyProfile:
@@ -721,10 +884,56 @@ def _fill_company(org: Company, row: _ClientRow, report: ClientImportReport) -> 
         org.save()
 
 
+def preview_client_import(file_obj: BinaryIO | BytesIO, *, viewer: Any | None = None) -> list[dict[str, str]]:
+    """Rows whose company name looks familiar, but INN and contacts do not match.
+
+    A colleague's firm is never named in the question: the manager learns
+    only that the card is taken, and «филиал» is not offered for it.
+    """
+    rows, _report = _read_rows(file_obj)
+    intake_index = CompanyIntakeIndex.from_db()
+    allowed_ids = allowed_company_ids(viewer)
+    all_emails = {email for row in rows for email in row.emails}
+    existing_emails = (
+        set(Client.objects.filter(email__in=all_emails).values_list("email", flat=True)) if all_emails else set()
+    )
+    questions: list[dict[str, str]] = []
+    seen: set[str] = set()
+    for row in rows:
+        if row.emails and all(email in existing_emails for email in row.emails):
+            continue
+        check = intake_index.check(
+            name=row.company,
+            inn=row.inn,
+            phone=row.phone,
+            email="; ".join(row.emails),
+        )
+        if not check.needs_choice or check.match is None:
+            continue
+        key = str(row.row_number)
+        if key in seen:
+            continue
+        seen.add(key)
+        can_open = _can_open_id(check.match.company.pk, allowed_ids)
+        questions.append(
+            {
+                "row": key,
+                "name": row.company,
+                "existing": check.match.company.name if can_open else "",
+                "existing_id": str(check.match.company.pk) if can_open else "",
+                "can_attach_branch": "1" if can_open else "",
+            },
+        )
+    return questions
+
+
 def import_clients_xlsx(
     file_obj: BinaryIO | BytesIO,
     *,
     assignee: Any | None = None,
+    decisions: dict[str, str] | None = None,
+    viewer: Any | None = None,
+    default_similar: Literal["ask", "separate", "branch"] = "ask",
 ) -> ClientImportReport:
     """Create client and company cards from the «Клиенты» sheet.
 
@@ -747,9 +956,22 @@ def import_clients_xlsx(
     rows, report = _read_rows(file_obj)
     ensure_work_labels()
     seen: set[str] = set()
-    index = _CompanyIndex()
+    intake_index = CompanyIntakeIndex.from_db()
+    index = _CompanyIndex(intake_index.companies())
+    allowed_ids = allowed_company_ids(viewer)
     for row in rows:
-        _apply_row(row, report, seen, index, assignee)
+        _apply_row(
+            row,
+            report,
+            seen,
+            index,
+            intake_index,
+            assignee,
+            decisions,
+            viewer,
+            default_similar,
+            allowed_ids,
+        )
     return report
 
 

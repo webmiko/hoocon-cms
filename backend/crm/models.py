@@ -103,6 +103,15 @@ class Client(models.Model):
         verbose_name="компания (юрлицо)",
         help_text="Ссылка на карточку компании; текстовое поле «компания» остаётся для маршрутизации.",
     )
+    branch: models.ForeignKey | None = models.ForeignKey(  # type: ignore[misc]
+        "crm.CompanyBranch",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="clients",
+        verbose_name="филиал",
+        help_text="Если человек работает в филиале, КП и кабинет берут ИНН и адрес филиала.",
+    )
     is_active: models.BooleanField = models.BooleanField(
         "активен",
         default=True,
@@ -119,6 +128,19 @@ class Client(models.Model):
             models.Index(fields=("email", "company")),
         ]
 
+    def clean(self) -> None:
+        """A branch on the card must belong to the linked company."""
+        super().clean()
+        if not self.branch_id:
+            return
+        if not self.company_ref_id:
+            raise ValidationError({"branch": "Сначала выберите компанию (юрлицо), которой принадлежит филиал."})
+        branch_company_id = (
+            CompanyBranch.objects.filter(pk=self.branch_id).values_list("company_id", flat=True).first()
+        )
+        if branch_company_id != self.company_ref_id:
+            raise ValidationError({"branch": "Филиал должен принадлежать этой фирме."})
+
     def save(self, *args: Any, **kwargs: Any) -> None:
         """Normalize email (unique key), company_key and phone_digits."""
         from crm.telephony import normalize_phone_digits
@@ -131,14 +153,27 @@ class Client(models.Model):
         # Derived keys must travel with any partial write — a notes-only
         # save() once linked the Company card but left company_key empty
         # in the row (routing rules never matched, row left the sweep).
+        # A partial write that never touches the company link on an already
+        # linked card must not rewrite the label-derived key nor re-resolve
+        # the link: in-memory ``company`` may be stale after a rename, and
+        # resurrecting the old firm from it undoes the rename.
+        link_fields = {"company", "company_ref", "branch"}
+        touches_link = update_fields is None or bool(link_fields & set(update_fields))
+        pinned_write = self.company_ref_id is not None and not touches_link
         if update_fields:
-            missing = [f for f in ("company_key", "phone_digits") if f not in update_fields]
+            derived = ["phone_digits"]
+            if not pinned_write:
+                derived.insert(0, "company_key")
+            missing = [f for f in derived if f not in update_fields]
             if missing:
                 kwargs["update_fields"] = [*update_fields, *missing]
         super().save(*args, **kwargs)
-        from crm.company import ensure_company_ref
+        if pinned_write:
+            return
+        from crm.company import ensure_company_ref, pin_client_to_branch
 
         ensure_company_ref(self)
+        pin_client_to_branch(self)
 
     def __str__(self) -> str:
         """Return email as ID, then name/company for Admin FK widgets."""
@@ -961,7 +996,15 @@ class Company(models.Model):
         self.company_key = normalize_company_label(self.name)
         if update_fields is not None and "company_key" not in update_fields:
             kwargs["update_fields"] = [*update_fields, "company_key"]
+        old_key: str | None = None
+        if self.pk and (update_fields is None or "name" in update_fields):
+            old_key = Company.objects.filter(pk=self.pk).values_list("company_key", flat=True).first()
         super().save(*args, **kwargs)
+        # A rename must follow onto every linked person card: a stale label
+        # there would resurrect the old firm through ensure_company_ref on
+        # the next full save.
+        if old_key is not None and old_key != self.company_key:
+            Client.objects.filter(company_ref=self).update(company=self.name, company_key=self.company_key)
         if update_fields is None or "phone" in update_fields:
             from crm.phones import sync_company_phones
 
@@ -998,6 +1041,54 @@ class CompanyPhone(models.Model):
 
     def __str__(self) -> str:
         return self.number
+
+
+class CompanyBranch(models.Model):
+    """A legal unit inside one client card: own INN, address and people.
+
+    The parent card stays the firm in the list. A quote and the cabinet
+    take requisites from the branch when the person is attached to it.
+    """
+
+    company: models.ForeignKey = models.ForeignKey(
+        Company,
+        on_delete=models.CASCADE,
+        related_name="branches",
+        verbose_name="компания",
+    )
+    name: models.CharField = models.CharField("название", max_length=200)
+    inn: models.CharField = models.CharField("ИНН", max_length=12, blank=True, default="", db_index=True)
+    legal_address: models.CharField = models.CharField(
+        "юридический адрес",
+        max_length=400,
+        blank=True,
+        default="",
+    )
+    phone: models.CharField = models.CharField("телефон", max_length=300, blank=True, default="")
+    email: models.CharField = models.CharField("эл. почта", max_length=300, blank=True, default="")
+    city: models.CharField = models.CharField("город", max_length=80, blank=True, default="")
+    created_at: models.DateTimeField = models.DateTimeField("создано", auto_now_add=True)
+    updated_at: models.DateTimeField = models.DateTimeField("обновлено", auto_now=True)
+
+    class Meta:
+        verbose_name = "филиал"
+        verbose_name_plural = "филиалы"
+        ordering = ("name", "pk")
+        constraints = [
+            models.UniqueConstraint(
+                fields=("company", "name"),
+                name="crm_companybranch_company_name",
+            ),
+        ]
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        """Keep the branch name trimmed so the unique pair stays stable."""
+        self.name = " ".join((self.name or "").split())
+        self.inn = (self.inn or "").strip()
+        super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return self.name
 
 
 class CompanyMemberRole(models.TextChoices):

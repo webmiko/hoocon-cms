@@ -7,6 +7,7 @@ foreign ids → 404 (project policy, §3 of the cabinet plan).
 
 from __future__ import annotations
 
+import io
 import logging
 from datetime import timedelta
 from typing import Any, cast
@@ -58,7 +59,7 @@ from cabinet.services import (
     verify_client_otp,
 )
 from config.pagination import DefaultPagination
-from crm.models import Client, QuoteStatus
+from crm.models import Client, DocumentKind, Quote, QuoteStatus
 from leads.lifecycle import on_lead_created
 from leads.models import Lead
 
@@ -637,15 +638,30 @@ class AccountQuoteDetailView(ClientApiView):
         return Response(QuoteSerializer(quote).data)
 
 
+def _client_has_confirmed_company(client: Client) -> bool:
+    """Whether the client's firm link is confirmed by a manager."""
+    company = getattr(client, "company_ref", None)
+    return bool(company is not None and company.members.filter(client=client, is_confirmed=True).exists())
+
+
+def _cabinet_quote_pdf(quote: Quote, *, confirmed: bool) -> io.BytesIO:
+    """Quote PDF for the cabinet; requisites only for a confirmed member."""
+    from crm.quote_pdf import render_quote_pdf
+
+    return render_quote_pdf(
+        quote,
+        include_prices=bool(settings.CABINET_SHOW_PRICES),
+        include_company_requisites=confirmed,
+    )
+
+
 class AccountQuotePdfView(ClientApiView):
     """GET /api/account/quotes/<id>/pdf/ — generated PDF (ЛК-3)."""
 
     def get(self, request: Request, pk: int) -> FileResponse:
         client = _client_for(request)
         quote = get_object_or_404(client.quotes.exclude(status=QuoteStatus.DRAFT), pk=pk)
-        from crm.quote_pdf import render_quote_pdf
-
-        pdf = render_quote_pdf(quote, include_prices=bool(settings.CABINET_SHOW_PRICES))
+        pdf = _cabinet_quote_pdf(quote, confirmed=_client_has_confirmed_company(client))
         return FileResponse(pdf, content_type="application/pdf", filename=f"{quote.number}.pdf")
 
 
@@ -663,7 +679,14 @@ class AccountDocumentDownloadView(ClientApiView):
 
     def get(self, request: Request, pk: int) -> FileResponse:
         client = _client_for(request)
-        doc = get_object_or_404(client.documents, pk=pk)
+        doc = get_object_or_404(client.documents.select_related("quote"), pk=pk)
+        if doc.kind == DocumentKind.QUOTE_PDF and not _client_has_confirmed_company(client):
+            if doc.quote_id is None:
+                # An orphaned static PDF cannot be re-rendered without the
+                # requisites — hiding it beats leaking them.
+                raise Http404
+            pdf = _cabinet_quote_pdf(cast("Quote", doc.quote), confirmed=False)
+            return FileResponse(pdf, as_attachment=True, filename=doc.title)
         return FileResponse(doc.file.open("rb"), as_attachment=True, filename=doc.title)
 
 
@@ -694,7 +717,14 @@ class AccountDocumentsZipView(ClientApiView):
         from catalog.validators import sanitize_upload_filename
 
         client = _client_for(request)
-        docs = [doc for doc in client.documents.order_by("kind", "created_at") if doc.file]
+        confirmed = _client_has_confirmed_company(client)
+        docs = []
+        for doc in client.documents.select_related("quote").order_by("kind", "created_at"):
+            if not doc.file:
+                continue
+            if not confirmed and doc.kind == DocumentKind.QUOTE_PDF and doc.quote_id is None:
+                continue
+            docs.append(doc)
         total = 0
         for doc in docs:
             try:
@@ -724,6 +754,11 @@ class AccountDocumentsZipView(ClientApiView):
                 # ZipFile keeps the entry when the copy fails. Reserve the name
                 # first so the next file cannot open that same name again.
                 used_names.add(name)
+                if doc.kind == DocumentKind.QUOTE_PDF and doc.quote_id is not None and not confirmed:
+                    pdf = _cabinet_quote_pdf(cast("Quote", doc.quote), confirmed=False)
+                    with zf.open(name, "w") as out:
+                        out.write(pdf.getvalue())
+                    continue
                 try:
                     with doc.file.open("rb") as fh, zf.open(name, "w") as out:
                         shutil.copyfileobj(fh, out, 1024 * 1024)
@@ -805,11 +840,14 @@ class AccountCompanyView(ClientApiView):
         if not confirmed:
             hidden["needs_confirmation"] = True
             return Response(hidden)
+        from crm.party import party_requisites
+
+        party = party_requisites(client)
         return Response(
             {
-                "name": company.name,
-                "inn": company.inn,
-                "legal_address": company.legal_address,
+                "name": party.name or company.name,
+                "inn": party.inn,
+                "legal_address": party.legal_address,
                 "confirmed": confirmed,
                 "needs_confirmation": False,
                 "members": [

@@ -5,13 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 from django.contrib import admin
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.http import HttpRequest
 from django.utils import timezone
 from django.utils.translation import gettext_lazy as _
 
 from cabinet.models import Order
-from crm.models import Client, Company, Quote
+from crm.models import Client, Company, CompanyBranch, Quote
 from crm.services import (
     scope_clients_for_manager,
     scope_company_directory_for_manager,
@@ -54,6 +54,39 @@ def _scoped_client_queryset(request: HttpRequest) -> QuerySet[Client]:
 def _scoped_company_queryset(request: HttpRequest) -> QuerySet[Company]:
     """Firms a manager may attach a person to: their own and still unassigned."""
     return scope_company_directory_for_manager(Company.objects.all(), request.user)
+
+
+class ScopedBranchForeignKey:
+    """POST of a branch pk is limited to the open person card and this manager."""
+
+    def formfield_for_foreignkey(self, db_field: Any, request: HttpRequest, **kwargs: Any) -> Any:
+        if db_field.name == "branch":
+            kwargs["queryset"] = _scoped_branch_queryset(request)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)  # type: ignore[misc]
+
+
+def _scoped_branch_queryset(request: HttpRequest) -> QuerySet[CompanyBranch]:
+    """Branches of firms this manager may open, limited to the open person card.
+
+    The branch already stored on the card stays a valid choice, so saving
+    notes on a contact linked by automation does not wipe the branch.
+    """
+    companies = _scoped_company_queryset(request)
+    branches = CompanyBranch.objects.filter(company__in=companies)
+    match = getattr(request, "resolver_match", None)
+    object_id = (getattr(match, "kwargs", None) or {}).get("object_id")
+    if not object_id:
+        return branches
+    row = Client.objects.filter(pk=object_id).values_list("company_ref_id", "branch_id").first()
+    if row is None:
+        return branches.none()
+    company_id, current_branch_id = row
+    if not company_id:
+        return branches.none()
+    scoped = branches.filter(company_id=company_id)
+    if current_branch_id:
+        return CompanyBranch.objects.filter(Q(pk__in=scoped.values("pk")) | Q(pk=current_branch_id))
+    return scoped
 
 
 def _scoped_quote_queryset(request: HttpRequest) -> QuerySet[Quote]:

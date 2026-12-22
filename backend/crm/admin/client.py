@@ -35,8 +35,13 @@ from crm.admin.inlines import (
     RmaCaseInline,
 )
 from crm.admin.list_view import remember_list_view
-from crm.admin.scope import ManagerUsesTheCard, OverdueNextContactFilter, _scoped_company_queryset
-from crm.forms import ComposeEmailForm, SpecImportForm
+from crm.admin.scope import (
+    ManagerUsesTheCard,
+    OverdueNextContactFilter,
+    ScopedBranchForeignKey,
+    _scoped_company_queryset,
+)
+from crm.forms import ClientIntakeAdminMixin, ClientIntakeForm, ComposeEmailForm, SpecImportForm
 from crm.mail_links import staff_reply_to_email
 from crm.manager_signatures import manager_reply_signature
 from crm.models import Activity, Client, EmailStatus, Quote
@@ -65,13 +70,18 @@ def _ru_company_phone() -> str:
 
 
 @admin.register(Client)
-class ClientAdmin(ManagerUsesTheCard, ClientWorkbookMixin, ScopedForeignKeyMixin, OpenChangeLinkMixin, ModelAdmin):
-    """CRM client card: contacts, assignee, leads, timeline, send email.
+class ClientAdmin(
+    ClientIntakeAdminMixin,
+    ManagerUsesTheCard,
+    ClientWorkbookMixin,
+    ScopedBranchForeignKey,
+    ScopedForeignKeyMixin,
+    OpenChangeLinkMixin,
+    ModelAdmin,
+):
+    """CRM client card: contacts, assignee, leads, timeline, send email."""
 
-    ID клиента = email. Несколько заявок с одним email попадают в одну
-    карточку. Поиск/фильтры: email (ID), имя, компания.
-    """
-
+    form = ClientIntakeForm
     list_before_template = "admin/includes/hoocon_page_memo.html"
     list_display = (
         "email_id",
@@ -133,6 +143,7 @@ class ClientAdmin(ManagerUsesTheCard, ClientWorkbookMixin, ScopedForeignKeyMixin
                     "phone",
                     "company",
                     "company_ref",
+                    "branch",
                     "is_active",
                 ),
                 "description": (
@@ -289,7 +300,7 @@ class ClientAdmin(ManagerUsesTheCard, ClientWorkbookMixin, ScopedForeignKeyMixin
         qs = (
             super()
             .get_queryset(request)
-            .select_related("assignee", "company_ref")
+            .select_related("assignee", "company_ref", "branch")
             .annotate(_leads_count=Count("leads", distinct=True))
         )
         return scope_clients_for_manager(qs, request.user)
