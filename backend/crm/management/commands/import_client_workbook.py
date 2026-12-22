@@ -17,6 +17,12 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument("paths", nargs="+", help="Пути к .xlsx")
+        parser.add_argument(
+            "--on-similar",
+            choices=("ask", "separate", "branch"),
+            default="separate",
+            help="Что делать с похожим названием при других реквизитах (по умолчанию — отдельная компания).",
+        )
 
     def handle(self, *args: object, **options: object) -> None:
         paths = options["paths"]
@@ -25,9 +31,11 @@ class Command(BaseCommand):
             path = Path(str(raw))
             if not path.is_file():
                 raise CommandError(f"Файл не найден: {path}")
+            on_similar = str(options.get("on_similar") or "separate")
+            assert on_similar in {"ask", "separate", "branch"}
             try:
                 with path.open("rb") as handle:
-                    report = import_clients_xlsx(handle)
+                    report = import_clients_xlsx(handle, default_similar=on_similar)  # type: ignore[arg-type]
             except ClientImportError as exc:
                 raise CommandError(f"{path.name}: {exc}") from exc
             self.stdout.write(f"{path.name}: {report.summary()}")

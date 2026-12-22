@@ -6,8 +6,9 @@ from typing import Any
 
 from django import forms
 from django.contrib import admin, messages
+from django.core.exceptions import PermissionDenied
 from django.db.models import Q, QuerySet
-from django.http import HttpRequest, HttpResponse
+from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.urls import reverse
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin, TabularInline
@@ -19,7 +20,7 @@ from crm.admin.filters import ManagerFilter, WorkQueueFilter
 from crm.admin.inline_extra import OneBlankInlineRowMixin
 from crm.admin.list_view import remember_list_view
 from crm.admin.work_label_form import WorkLabelAssignableFormMixin
-from crm.models import Client, Company, CompanyMember, PlannedTouch
+from crm.models import Client, Company, CompanyBranch, CompanyMember, PlannedTouch
 from crm.phone_widget import MultiPhoneWidget
 
 
@@ -41,7 +42,7 @@ class CompanyClientInline(OneBlankInlineRowMixin, TabularInline):
 
     model = Client
     fk_name = "company_ref"
-    fields = ("name", "email", "phone", "assignee")
+    fields = ("name", "email", "phone", "branch", "assignee")
     autocomplete_fields = ("assignee",)
     show_change_link = True
     can_delete = False
@@ -53,13 +54,57 @@ class CompanyClientInline(OneBlankInlineRowMixin, TabularInline):
         """A manager edits only the contacts already on their own list."""
         from crm.services import scope_clients_for_manager
 
-        return scope_clients_for_manager(super().get_queryset(request), request.user)
+        return scope_clients_for_manager(super().get_queryset(request), request.user).select_related("branch")
+
+    def formfield_for_foreignkey(self, db_field: Any, request: HttpRequest, **kwargs: Any) -> Any:
+        """A person on this card may be attached only to a branch of this firm."""
+        if db_field.name == "branch":
+            kwargs["queryset"] = _branches_for_request(request)
+        return super().formfield_for_foreignkey(db_field, request, **kwargs)
 
     def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
         """No new contact on a company that already belongs to someone else."""
         if not super().has_add_permission(request, obj):
             return False
         return _manager_may_add_to_company(request.user, obj)
+
+
+class CompanyBranchInline(OneBlankInlineRowMixin, TabularInline):
+    """Legal units of this firm. Each branch keeps its own INN and address."""
+
+    model = CompanyBranch
+    fk_name = "company"
+    fields = ("name", "inn", "legal_address", "city", "phone", "email")
+    verbose_name = "филиал"
+    verbose_name_plural = "Филиалы"
+    template_before = "admin/crm/company/inline_help_branches.html"
+
+    def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        """No new branch on a company that already belongs to someone else."""
+        if not super().has_add_permission(request, obj):
+            return False
+        return _manager_may_add_to_company(request.user, obj)
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        """A colleague's firm is already hidden; its branches stay read-only too."""
+        if not super().has_change_permission(request, obj):
+            return False
+        return _manager_may_add_to_company(request.user, obj)
+
+    def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:
+        """Deleting a branch is the same write as editing the firm."""
+        if not super().has_delete_permission(request, obj):
+            return False
+        return _manager_may_add_to_company(request.user, obj)
+
+
+def _branches_for_request(request: HttpRequest) -> QuerySet[CompanyBranch]:
+    """Branches of the company card currently open in Admin."""
+    match = getattr(request, "resolver_match", None)
+    object_id = (getattr(match, "kwargs", None) or {}).get("object_id")
+    if not object_id:
+        return CompanyBranch.objects.none()
+    return CompanyBranch.objects.filter(company_id=object_id)
 
 
 class CompanyCallInline(OneBlankInlineRowMixin, TabularInline):
@@ -127,6 +172,28 @@ class CompanyMemberInline(LabeledToggleMixin, OneBlankInlineRowMixin, TabularInl
         return _manager_may_add_to_company(request.user, obj)
 
 
+_INTAKE_INLINE_FIELDS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("branches", ("name", "inn", "legal_address", "city", "phone", "email")),
+    ("clients", ("name", "email", "phone", "branch", "assignee")),
+    ("planned_touches", ("starts_at", "starts_at_0", "starts_at_1", "assignee", "title")),
+    ("members", ("client", "account")),
+)
+
+
+def _has_filled_inline_rows(data: Any) -> bool:
+    """Any inline row with real content. Rows holding only widget defaults do not count."""
+    for prefix, fields in _INTAKE_INLINE_FIELDS:
+        try:
+            total = int(data.get(f"{prefix}-TOTAL_FORMS") or 0)
+        except (TypeError, ValueError):
+            continue
+        for index in range(min(total, 200)):
+            for field_name in fields:
+                if str(data.get(f"{prefix}-{index}-{field_name}") or "").strip():
+                    return True
+    return False
+
+
 class CompanyAdminForm(forms.ModelForm):
     """Phone is one input per number. The column still stores them together."""
 
@@ -145,16 +212,27 @@ class CompanyAdminForm(forms.ModelForm):
         fields = "__all__"
         widgets = {"phone": MultiPhoneWidget()}
 
+    intake_decision = forms.ChoiceField(
+        label="Похожая компания",
+        required=False,
+        choices=(
+            ("", "Выберите"),
+            ("separate", "Отдельная компания"),
+            ("branch", "Филиал найденной компании"),
+        ),
+    )
+
     def __init__(self, *args: Any, **kwargs: Any) -> None:
+        self.viewer = kwargs.pop("viewer", None)
         super().__init__(*args, **kwargs)
         company = self.instance
-        if not company.pk:
-            return
-        from leads.models import CompanyManagerRule
+        if company.pk:
+            self.fields.pop("intake_decision", None)
+            from leads.models import CompanyManagerRule
 
-        key = company.company_key
-        already = bool(key) and CompanyManagerRule.objects.filter(company_key=key).exists()
-        self.fields["pin_for_leads"].initial = already
+            key = company.company_key
+            already = bool(key) and CompanyManagerRule.objects.filter(company_key=key).exists()
+            self.fields["pin_for_leads"].initial = already
 
     def clean(self) -> dict[str, Any]:
         cleaned = super().clean()
@@ -162,6 +240,25 @@ class CompanyAdminForm(forms.ModelForm):
             return {}
         if cleaned.get("pin_for_leads") and not cleaned.get("assignee"):
             self.add_error("pin_for_leads", "Сначала выберите ответственного — без него компанию не за кем закрепить.")
+        if self.instance.pk:
+            return cleaned
+        from crm.forms import validate_company_intake_form
+
+        validate_company_intake_form(
+            self,
+            name_field="name",
+            name=str(cleaned.get("name") or ""),
+            inn=str(cleaned.get("inn") or ""),
+            phone=str(cleaned.get("phone") or ""),
+            email=str(cleaned.get("email") or ""),
+            viewer=self.viewer,
+        )
+        if cleaned.get("intake_decision") == "branch" and not self.errors and _has_filled_inline_rows(self.data):
+            self.add_error(
+                "intake_decision",
+                "При добавлении как филиал оставьте таблицы ниже пустыми — "
+                "людей и звонки добавьте после сохранения на карточке компании.",
+            )
         return cleaned
 
 
@@ -198,11 +295,14 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
         "clients__email",
         "clients__phone",
         "clients__phone_digits",
+        "branches__name",
+        "branches__inn",
+        "branches__city",
     )
     autocomplete_fields = ("assignee",)
     filter_horizontal = ()
     readonly_fields = ("company_key", "created_at", "updated_at")
-    inlines = (CompanyClientInline, CompanyCallInline, CompanyMemberInline)
+    inlines = (CompanyBranchInline, CompanyClientInline, CompanyCallInline, CompanyMemberInline)
     actions = ("merge_companies_action", "assign_to_me")
     fieldsets = (
         (
@@ -236,7 +336,7 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
             {
                 "fields": ("inn", "legal_address"),
                 "classes": ("collapse",),
-                "description": "ИНН и юридический адрес. Для счёта и кабинета, не для ежедневного звонка.",
+                "description": "ИНН и юридический адрес головной фирмы. У филиала свои реквизиты в таблице «Филиалы».",
             },
         ),
         (
@@ -375,6 +475,19 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
             return (*readonly, "assignee")
         return readonly
 
+    def get_form(self, request: HttpRequest, obj: Company | None = None, change: bool = False, **kwargs: Any) -> Any:
+        """Pass the viewer so a duplicate message does not leak another manager's card."""
+        from crm.forms import form_with_viewer
+
+        return form_with_viewer(super().get_form(request, obj, change=change, **kwargs), request)
+
+    def get_fieldsets(self, request: HttpRequest, obj: Company | None = None) -> Any:
+        """On a new card, ask what to do with a look-alike company."""
+        fieldsets = list(super().get_fieldsets(request, obj))
+        if obj is None:
+            fieldsets.append(("Проверка", {"fields": ("intake_decision",)}))
+        return fieldsets
+
     def save_model(self, request: HttpRequest, obj: Company, form: Any, change: bool) -> None:
         """Keep the stored owner when a manager saves a company that is not theirs.
 
@@ -385,6 +498,26 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
 
         previous_key = ""
         owns_pin = True
+        decision = form.cleaned_data.get("intake_decision") or ""
+        check = getattr(form, "intake_check", None)
+        if not change and decision == "branch" and check is not None and check.match is not None:
+            from crm.company_match import attach_branch_from_intake, viewer_may_open
+
+            parent = check.match.company
+            if not viewer_may_open(request.user, parent):
+                raise PermissionDenied
+            attach_branch_from_intake(
+                parent,
+                name=obj.name,
+                inn=obj.inn,
+                legal_address=obj.legal_address,
+                phone=obj.phone,
+                email=obj.email,
+                city=obj.city,
+            )
+            request._hoocon_branch_parent = parent.pk  # type: ignore[attr-defined]
+            self.message_user(request, f"Филиал добавлен в компанию «{parent.name}».")
+            return
         if change and obj.pk:
             stored = Company.objects.filter(pk=obj.pk).values_list("company_key", "assignee_id").first()
             if stored is not None:
@@ -400,6 +533,42 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
             pinned=bool(form.cleaned_data.get("pin_for_leads")),
             previous_key=previous_key,
         )
+
+    def save_formset(self, request: HttpRequest, form: Any, formset: Any, change: bool) -> None:
+        """Pin inline people to the company name saved in the same POST.
+
+        A simultaneous rename + person edit must not write the stale label
+        back: the next full save would resurrect the old firm from it.
+        """
+        if formset.model is Client and form.instance.pk:
+            for inline_form in formset.forms:
+                person = inline_form.instance
+                if person.pk and person.company_ref_id:
+                    person.company = form.instance.name
+        super().save_formset(request, form, formset, change)
+
+    def save_related(self, request: HttpRequest, form: Any, formsets: Any, change: bool) -> None:
+        """A branch choice does not create a second company, so there are no inline rows to save."""
+        if getattr(request, "_hoocon_branch_parent", None):
+            for formset in formsets:
+                formset.new_objects = []
+                formset.changed_objects = []
+                formset.deleted_objects = []
+            return
+        super().save_related(request, form, formsets, change)
+
+    def log_addition(self, request: HttpRequest, obj: Company, message: Any) -> None:
+        """The branch was written on the existing company, not as a new card."""
+        if getattr(request, "_hoocon_branch_parent", None):
+            return
+        super().log_addition(request, obj, message)
+
+    def response_add(self, request: HttpRequest, obj: Company, post_url_continue: str | None = None) -> HttpResponse:
+        """After a branch choice, open the company that received the branch."""
+        parent_id = getattr(request, "_hoocon_branch_parent", None)
+        if parent_id:
+            return HttpResponseRedirect(reverse("admin:crm_company_change", args=[parent_id]))
+        return super().response_add(request, obj, post_url_continue)
 
     def get_queryset(self, request: HttpRequest) -> QuerySet[Company]:
         """Own firms and firms with no assignee. Admin and analyst see every firm."""

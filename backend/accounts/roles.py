@@ -59,6 +59,7 @@ _CRM_MODELS: Final[tuple[str, ...]] = (
     "quoteitem",
     "clientdocument",
     "company",
+    "companybranch",
     "companymember",
     "worklabel",
     "plannedtouch",

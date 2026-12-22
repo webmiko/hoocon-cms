@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from reportlab.platypus import BaseDocTemplate
 
     from catalog.models import SKU, Attribute
-    from crm.models import Client, Company, Quote, QuoteItem
+    from crm.models import Client, Quote, QuoteItem
 
 _FONTS_DIR = Path(settings.BASE_DIR) / "assets" / "fonts"
 _KOPECK = Decimal("0.01")
@@ -255,7 +255,12 @@ def _footer(canvas: Canvas, doc: BaseDocTemplate, font: str) -> None:
     canvas.restoreState()
 
 
-def render_quote_pdf(quote: Quote, *, include_prices: bool | None = None) -> io.BytesIO:
+def render_quote_pdf(
+    quote: Quote,
+    *,
+    include_prices: bool | None = None,
+    include_company_requisites: bool = True,
+) -> io.BytesIO:
     """Render the quote as an A4 letter and return a buffer.
 
     Prices appear only when at least one item has ``unit_price`` set.
@@ -273,7 +278,9 @@ def render_quote_pdf(quote: Quote, *, include_prices: bool | None = None) -> io.
     font, font_bold = _register_fonts()
     styles = _styles(font, font_bold)
     client = cast("Client", quote.client)
-    org = cast("Company | None", client.company_ref)
+    from crm.party import party_requisites
+
+    party = party_requisites(client)
     items = list(
         quote.items.select_related("sku")
         .prefetch_related("sku__attribute_values__attribute")
@@ -298,19 +305,25 @@ def render_quote_pdf(quote: Quote, *, include_prices: bool | None = None) -> io.
         meta += f". Действует до: {quote.valid_until:%d.%m.%Y}"
     story.append(_para(meta, styles["meta"]))
 
-    company = (client.company or "").strip() or (org.name if org is not None else "") or client.name or client.email
-    story.append(_para(f"Для {company}", styles["h"]))
-    if org is not None and (org.legal_address or "").strip():
-        story.append(_para(org.legal_address.strip(), styles["small"]))
-    org_bits = []
-    if org is not None and (org.phone or "").strip() and org.phone.strip() != (client.phone or "").strip():
-        org_bits.append(f"Тел.: {org.phone.strip()}")
-    if org is not None and (org.email or "").strip() and org.email.strip().casefold() != client.email.casefold():
-        org_bits.append(org.email.strip())
-    if org is not None and (org.website or "").strip():
-        org_bits.append(org.website.strip())
-    if org_bits:
-        story.append(_para(" · ".join(org_bits), styles["small"]))
+    if include_company_requisites:
+        company = party.name or client.name or client.email
+        story.append(_para(f"Для {company}", styles["h"]))
+        if party.inn:
+            story.append(_para(f"ИНН {party.inn}", styles["small"]))
+        if party.legal_address:
+            story.append(_para(party.legal_address, styles["small"]))
+        org_bits = []
+        if party.phone and party.phone != (client.phone or "").strip():
+            org_bits.append(f"Тел.: {party.phone}")
+        if party.email and party.email.casefold() != client.email.casefold():
+            org_bits.append(party.email)
+        if party.website:
+            org_bits.append(party.website)
+        if org_bits:
+            story.append(_para(" · ".join(org_bits), styles["small"]))
+    else:
+        company = (client.company or "").strip() or (client.name or "").strip() or client.email
+        story.append(_para(f"Для {company}", styles["h"]))
 
     story.append(_para("Получатель", styles["h"]))
     if (client.name or "").strip():

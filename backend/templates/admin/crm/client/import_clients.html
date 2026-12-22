@@ -16,8 +16,8 @@
   </h1>
   <p class="mt-3 text-sm text-font-subtle-light dark:text-font-subtle-dark">
     Одна строка — один контакт. Карточка клиента создаётся по эл. почте.
-    Одинаковое название компании (без учёта регистра и кавычек) — одна карточка юрлица:
-    ИНН и юридический адрес записываются, только если в карточке их ещё нет.
+    Если ИНН, телефон или почта уже есть, новая карточка фирмы не создаётся.
+    Если название похоже, а ИНН и контакты другие, система спросит: отдельная компания или филиал.
     Уже существующая почта не перезаписывается. Контакт из файла отмечается
     подтверждённым, чтобы реквизиты были видны в кабинете.
   </p>
@@ -32,6 +32,34 @@
   </p>
 </div>
 
+{% if questions %}
+<form method="post" class="max-w-2xl">
+  {% csrf_token %}
+  <input type="hidden" name="import_token" value="{{ import_token }}">
+  <p class="mb-4 text-sm">Название похоже на уже существующую компанию, а ИНН и контакты другие. Для каждой строки выберите, это отдельная компания или филиал.</p>
+  {% for question in questions %}
+    <fieldset class="mb-4">
+      <legend class="font-medium">Строка {{ question.row }}: {{ question.name }}</legend>
+      {% if question.existing %}
+        <p class="text-sm text-font-subtle-light dark:text-font-subtle-dark">Похоже на «{{ question.existing }}».</p>
+      {% else %}
+        <p class="text-sm text-font-subtle-light dark:text-font-subtle-dark">Похожая компания закреплена за коллегой. Можно создать отдельную карточку или пропустить строку.</p>
+      {% endif %}
+      <label class="mr-4"><input type="radio" name="decision_{{ question.row }}" value="separate" required> Отдельная компания</label>
+      {% if question.can_attach_branch %}
+        <label><input type="radio" name="decision_{{ question.row }}" value="branch" required> Филиал</label>
+      {% else %}
+        <label><input type="radio" name="decision_{{ question.row }}" value="skip" required> Пропустить строку</label>
+      {% endif %}
+    </fieldset>
+  {% endfor %}
+  <div class="flex flex-wrap gap-3 mt-6">
+    {% component "unfold/components/button.html" with submit=1 variant="primary" %}
+      Продолжить загрузку
+    {% endcomponent %}
+  </div>
+</form>
+{% else %}
 <form method="post" enctype="multipart/form-data" novalidate class="max-w-2xl">
   {% csrf_token %}
 
@@ -53,4 +81,5 @@
     {% endcomponent %}
   </div>
 </form>
+{% endif %}
 {% endblock %}
