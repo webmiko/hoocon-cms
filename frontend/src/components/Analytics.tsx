@@ -6,7 +6,7 @@
  * SPA hits + lead goals: utils/analyticsTrack.ts.
  */
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect } from "react";
 import { useLocation } from "react-router-dom";
 
 import {
@@ -15,7 +15,11 @@ import {
   trackSpaHit,
 } from "../utils/analyticsTrack";
 import { trackSitePageView } from "../utils/siteAnalytics";
-import { ga4ConfigParams, yandexMetrikaInitOptions } from "../utils/yandexMetrikaInit";
+import {
+  ga4ConfigParams,
+  isWebvisorRestrictedPath,
+  yandexMetrikaInitOptions,
+} from "../utils/yandexMetrikaInit";
 import {
   COOKIE_CONSENT_CHANGE_EVENT,
   COOKIE_CONSENT_STORAGE_KEY,
@@ -183,6 +187,23 @@ function scheduleAnalyticsLoad(): void {
 export function Analytics() {
   const location = useLocation();
   const routeKey = `${location.pathname}${location.search}`;
+
+  /*
+   * Audit M-1: the counter initializes once per SPA, so it cannot stop
+   * recording when the visitor navigates into the cabinet. The mask class
+   * on #root hides the whole page from Webvisor on restricted routes —
+   * including the chat widget and anything mounted inside. useLayoutEffect
+   * commits the class in the same task as the route's DOM mutations, so the
+   * recording stream never sees the cabinet unmasked.
+   */
+  useLayoutEffect(() => {
+    const root = document.getElementById("root");
+    if (!root) {
+      return undefined;
+    }
+    root.classList.toggle("ym-hide-content", isWebvisorRestrictedPath(location.pathname));
+    return () => root.classList.remove("ym-hide-content");
+  }, [location.pathname]);
 
   useEffect(() => {
     scheduleAnalyticsLoad();

@@ -44,7 +44,7 @@ export function CabinetOffer({ email }: CabinetOfferProps) {
 
   if (session) {
     return (
-      <section className={styles.offer}>
+      <section className={`${styles.offer} ym-hide-content`}>
         <h3 className={styles.title}>Заявка уже в вашем кабинете</h3>
         <p className={styles.hint}>Статус обработки, КП и документы — в разделе «Заявки».</p>
         <Link className={account.button} to="/account/leads">
@@ -85,7 +85,7 @@ export function CabinetOffer({ email }: CabinetOfferProps) {
 
   if (challengeId) {
     return (
-      <form className={styles.offer} onSubmit={onVerify}>
+      <form className={`${styles.offer} ym-hide-content`} onSubmit={onVerify}>
         <p className={styles.hint}>
           Код отправлен на <strong>{email}</strong> — введите 6 цифр из письма.
         </p>
@@ -131,7 +131,7 @@ export function CabinetOffer({ email }: CabinetOfferProps) {
   }
 
   return (
-    <form className={styles.offer} onSubmit={onStart}>
+    <form className={`${styles.offer} ym-hide-content`} onSubmit={onStart}>
       <h3 className={styles.title}>Следите за заявкой в личном кабинете</h3>
       <ul className={styles.benefits}>
         <li>Статус заявки и готовое КП с PDF — сразу, не дожидаясь письма</li>

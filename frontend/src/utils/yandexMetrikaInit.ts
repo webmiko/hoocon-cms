@@ -77,14 +77,41 @@ export function ga4ConfigParams(
   return { ...ga4TransportParams(href, referrer), send_page_view: true };
 }
 
-/** Match Metrika cabinet init (webvisor + ecommerce dataLayer). */
+/**
+ * Routes whose content must never reach Webvisor (audit M-1, 2026-12):
+ * the client cabinet and the quote-reply page show names, company data,
+ * quote numbers and sums. Trailing slashes are normalized like
+ * StripTrailingSlash does for navigation.
+ */
+export function isWebvisorRestrictedPath(pathname: string): boolean {
+  const normalized = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  return normalized === "/kp" || normalized === "/account" || normalized.startsWith("/account/");
+}
+
+function pathnameOf(url: string): string {
+  try {
+    return new URL(url || "/", "https://hoocon.local").pathname;
+  } catch {
+    return "/";
+  }
+}
+
+/**
+ * Match Metrika cabinet init (webvisor + ecommerce dataLayer).
+ *
+ * The counter initializes once for the whole SPA, so a session that starts
+ * on a restricted route keeps webvisor/clickmap off entirely — there is no
+ * runtime re-init. SPA navigation is covered separately by the
+ * ``ym-hide-content`` route mask in Analytics.tsx.
+ */
 export function yandexMetrikaInitOptions(
   referrer: string = typeof document === "undefined" ? "" : document.referrer,
   url: string = typeof location === "undefined" ? "/" : location.href,
 ) {
+  const recordingAllowed = !isWebvisorRestrictedPath(pathnameOf(url));
   return {
-    webvisor: true,
-    clickmap: true,
+    webvisor: recordingAllowed,
+    clickmap: recordingAllowed,
     ecommerce: "dataLayer",
     referrer: urlWithoutCredentials(referrer),
     url: urlWithoutCredentials(url),
