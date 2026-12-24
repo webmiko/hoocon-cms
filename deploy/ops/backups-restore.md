@@ -27,81 +27,122 @@ Off-site в бакете при заданном `S3_BACKUP_PREFIX` (по умо
 
 ### 1. Бакет и отдельный VPS-ключ
 
+Раздел сверен с живой конфигурацией, применённой 24.12.2026.
+
 1. Создайте бакет в панели Рег.облака (S3 endpoint `https://s3.regru.cloud`) с доступом «По ключам».
-2. Создайте отдельный ключ/пользователя `backup-writer` только для VPS.
-3. Привяжите Bucket Policy, которая разрешает запись и чтение только в префиксах
-   бэкапа, но не разрешает удаление, чтение legacy-копий и изменение настроек бакета.
-   Подставьте бакет, префикс и Principal в формате, который показывает панель Reg.ru.
-   `<PREFIX>` по умолчанию равен `hoocon` и обязан совпадать с `S3_BACKUP_PREFIX`:
+2. Ключи в Рег.облаке — это «наборы ключей»: Хранилище S3 → «Ключи доступа» →
+   «Создать набор ключей». Создайте отдельный набор `backup-writer` только для VPS.
+   Access key ID виден сразу, secret раскрывается кнопкой рядом со строкой
+   Secret access key в параметрах набора.
+3. Привяжите Bucket Policy. Два факта о модели Рег.облака, подтверждённые эмпирически:
+
+   - Principal ключа: `arn:aws:iam:::user/<ACCOUNT-UUID>:<KEYPAIR-UUID>` — без имени
+     региона/аккаунта в привычном AWS-виде. `<ACCOUNT-UUID>` одинаков для всех наборов
+     ключей аккаунта (виден в параметрах набора), `<KEYPAIR-UUID>` различает наборы.
+     Точную строку проще всего прочитать из готовой политики: создайте первое правило
+     через редактор панели (бакет → «Политика доступа» → «Добавить правило»), затем
+     заберите JSON через `aws s3api get-bucket-policy` и используйте его как шаблон.
+   - **Семантика по умолчанию — allow, а не AWS-like deny.** Пока действие явно не
+     запрещено Deny-правилом, оно доступно любому ключу: после добавления одного
+     Allow-правила ключ по-прежнему мог удалять объекты и читать всё подряд.
+     Поэтому Allow-правила сами по себе ни от чего не защищают — вся защита
+     строится на явных Deny-правилах. Неявной блокировки других ключей при
+     появлении политики тоже нет: owner-ключ продолжает работать без своего
+     Allow-правила.
+
+   `<PREFIX>` по умолчанию равен `hoocon` и обязан совпадать с `S3_BACKUP_PREFIX`.
+   Применённая политика (Principal сокращён до `<WRITER_PRINCIPAL>`):
 
 ```json
 {
   "Version": "2012-10-17",
   "Statement": [
     {
-      "Sid": "BackupWriterListBucket",
+      "Sid": "backup-writer-write",
       "Effect": "Allow",
       "Principal": {
-        "AWS": "arn:aws:iam::<ACCOUNT_ID>:user/<BACKUP_WRITER_USER>"
-      },
-      "Action": [
-        "s3:ListBucket"
-      ],
-      "Resource": "arn:aws:s3:::<BUCKET>"
-    },
-    {
-      "Sid": "BackupWriterObjects",
-      "Effect": "Allow",
-      "Principal": {
-        "AWS": "arn:aws:iam::<ACCOUNT_ID>:user/<BACKUP_WRITER_USER>"
+        "AWS": [
+          "<WRITER_PRINCIPAL>"
+        ]
       },
       "Action": [
         "s3:GetObject",
+        "s3:AbortMultipartUpload",
         "s3:PutObject",
-        "s3:AbortMultipartUpload"
+        "s3:ListMultipartUploadParts"
       ],
       "Resource": [
         "arn:aws:s3:::<BUCKET>/<PREFIX>/db-crypt/*",
         "arn:aws:s3:::<BUCKET>/<PREFIX>/media/*"
-      ]
+      ],
+      "Condition": {}
     },
     {
-      "Sid": "DenyBackupWriterLegacyDbRead",
+      "Sid": "backup-writer-deny-dangerous",
       "Effect": "Deny",
       "Principal": {
-        "AWS": "arn:aws:iam::<ACCOUNT_ID>:user/<BACKUP_WRITER_USER>"
+        "AWS": [
+          "<WRITER_PRINCIPAL>"
+        ]
+      },
+      "Action": [
+        "s3:DeleteObject",
+        "s3:DeleteObjectVersion",
+        "s3:DeleteBucket",
+        "s3:DeleteBucketWebsite",
+        "s3:DeleteBucketPolicy",
+        "s3:PutBucketPolicy",
+        "s3:PutLifecycleConfiguration",
+        "s3:PutBucketVersioning",
+        "s3:PutBucketAcl",
+        "s3:PutObjectAcl",
+        "s3:PutObjectVersionAcl",
+        "s3:PutAccelerateConfiguration",
+        "s3:PutBucketCORS",
+        "s3:PutBucketLogging",
+        "s3:PutBucketNotification",
+        "s3:PutBucketTagging",
+        "s3:PutBucketWebsite",
+        "s3:RestoreObject"
+      ],
+      "Resource": [
+        "arn:aws:s3:::<BUCKET>",
+        "arn:aws:s3:::<BUCKET>/*"
+      ],
+      "Condition": {}
+    },
+    {
+      "Sid": "backup-writer-deny-legacy-db-read",
+      "Effect": "Deny",
+      "Principal": {
+        "AWS": [
+          "<WRITER_PRINCIPAL>"
+        ]
       },
       "Action": [
         "s3:GetObject",
         "s3:GetObjectVersion"
       ],
-      "Resource": "arn:aws:s3:::<BUCKET>/<PREFIX>/db/*"
-    },
-    {
-      "Sid": "DenyBackupWriterDeletesAndBucketConfig",
-      "Effect": "Deny",
-      "Principal": {
-        "AWS": "arn:aws:iam::<ACCOUNT_ID>:user/<BACKUP_WRITER_USER>"
-      },
-      "Action": [
-        "s3:DeleteObject",
-        "s3:DeleteObjectVersion",
-        "s3:DeleteBucketPolicy",
-        "s3:DeleteBucket",
-        "s3:PutBucketPolicy",
-        "s3:PutLifecycleConfiguration",
-        "s3:PutBucketVersioning",
-        "s3:PutBucketAcl",
-        "s3:PutObjectAcl"
-      ],
-      "Resource": [
-        "arn:aws:s3:::<BUCKET>",
-        "arn:aws:s3:::<BUCKET>/*"
-      ]
+      "Resource": "arn:aws:s3:::<BUCKET>/<PREFIX>/db/*",
+      "Condition": {}
     }
   ]
 }
 ```
+
+Политику можно собрать правило за правилом в редакторе панели либо применить одним
+документом через `aws s3api put-bucket-policy --policy file://...` — оба пути
+проверены, формат одинаков. Правило `backup-writer-write` при default-allow семантике
+формально избыточно, но самодокументирует намерение и страхует на случай смены
+семантики провайдера. Защиту несут два Deny-правила: они закрывают удаление объектов
+и версий, изменение политики/lifecycle/versioning/ACL (включая попытку приостановить
+versioning) и чтение legacy-копий `<PREFIX>/db/*`.
+
+Чего политика не закрывает осознанно: `ListBucket` на весь бакет (нужен rclone для
+инкрементальной копии media; имена legacy-объектов — только timestamp'ы, а имена
+в `db-crypt/` зашифрованы) и перезапись существующих объектов в `db-crypt/` —
+перезапись не страшна, потому что versioning хранит прежнюю версию, а удалять
+версии ключу запрещено.
 
 ### 2. Версионирование бакета
 
@@ -120,6 +161,10 @@ aws s3api put-bucket-versioning \
   --endpoint-url https://s3.regru.cloud \
   --versioning-configuration Status=Enabled
 ```
+
+Проверено 24.12.2026: versioning включается и работает — перезапись объекта
+создаёт новую версию, `list-object-versions` возвращает версии и delete markers,
+`delete-object --version-id` удаляет их точечно.
 
 ### 3. Lifecycle на 30 дней
 
@@ -217,10 +262,13 @@ aws s3api get-bucket-lifecycle-configuration \
   --endpoint-url https://s3.regru.cloud
 ```
 
-Object Lock и `NoncurrentVersionExpiration` не описаны публично для Reg.ru S3.
-Перед тем как считать versioning полноценной защитой, проверьте на живом бакете,
-применяются ли эти возможности и удаляются ли неактуальные версии. Если lifecycle
-или `NoncurrentVersionExpiration` возвращает unsupported, раз в месяц вручную запускайте
+Проверено 24.12.2026: lifecycle с `Expiration`, `NoncurrentVersionExpiration`,
+`AbortIncompleteMultipartUpload` и `ExpiredObjectDeleteMarker` принимается API и
+реально действует — PUT нового объекта в `<PREFIX>/db-crypt/` возвращает заголовок
+`Expiration: expiry-date=..., rule-id="expire-encrypted-db-backups-30d"` уже в момент
+загрузки. Object Lock публично не задокументирован и не используется. Если при
+перенастройке lifecycle или `NoncurrentVersionExpiration` вернёт unsupported,
+раз в месяц вручную запускайте
 очистку с ноутбука владельца admin-ключом (этот ключ никогда не хранится на VPS).
 `OFFSITE_ADMIN` здесь — временный S3 remote в `rclone.conf` на ноутбуке владельца,
 настроенный по шаблону `[OFFSITE]` из шага 1 восстановления с admin-ключом:
@@ -304,6 +352,9 @@ S3_BACKUP_CRYPT_PASSWORD=<первая строка>
 
 ### 5. Переход с прошлой версии (разово при выкатке)
 
+Выполнен 24.12.2026: `.env.backup` создан, старый ключ отозван, negative-тесты пройдены,
+`.env.pre-m2-backup` удалён. Раздел сохранён как процедура на случай перестройки контура.
+
 1. Ужать права на локальные dump, пока их не удалил локальный retention:
 
    ```bash
@@ -337,7 +388,11 @@ S3_BACKUP_CRYPT_PASSWORD=<первая строка>
    просто убрать его из файла недостаточно.
 
 5. Выполнить negative verification новым ключом `backup-writer`: все три команды обязаны
-   вернуть `AccessDenied`:
+   вернуть `AccessDenied`. Внимание: Reg.ru отвечает на отказ XML с пустым элементом
+   `<Message></Message>`, на котором aws cli падает с криптичным
+   `argument of type 'NoneType' is not a container or iterable` — это и есть признак
+   отказа. Для явного статуса добавьте `--debug` и проверьте строку
+   `"DELETE/GET/PUT ..." 403` и `<Code>AccessDenied</Code>` в теле ответа:
 
    ```bash
    aws s3api delete-object \
