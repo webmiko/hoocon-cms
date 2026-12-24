@@ -885,3 +885,20 @@ def test_manager_guide_describes_finish_and_moved_dates() -> None:
     row = doc.body.split('id="changelog-workspace-finish"', 1)[1].split("</tr>", 1)[0]
     assert "Завершить" in row
     assert "1С" in row
+
+
+@pytest.mark.django_db
+def test_seed_wiki_full_stock_upload_zeroes_absent_articles() -> None:
+    """Журнал и раздел каталога объясняют обнуление отсутствующих в полной выгрузке."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    call_command("seed_wiki", stdout=StringIO())
+    guide = WikiDocument.objects.get(slug="admin-3-0-manager-guide")
+    body, changelog = guide.body.split('id="changelog"', 1)
+    assert 'id="changelog-stock-absent-zero"' in changelog
+    assert changelog.index("changelog-stock-absent-zero") < changelog.index("changelog-company-intake-guard")
+    row = changelog.split('id="changelog-stock-absent-zero"', 1)[1].split("</tr>", 1)[0]
+    assert "обнуляет остаток" in row
+    assert "которых в файле нет" in body
