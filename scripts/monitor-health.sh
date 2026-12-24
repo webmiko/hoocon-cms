@@ -70,17 +70,24 @@ if [[ -x "${CHECK_BACKUP}" ]]; then
   REQUIRE_OFFSITE=0
   # shellcheck disable=SC1091
   source "$(cd "$(dirname "$0")" && pwd)/lib-env.sh"
-  if [[ -n "$(hoocon_env_get "${DEPLOY_PATH:-/opt/hoocon}/.env" S3_BACKUP_BUCKET)" ]]; then
-    REQUIRE_OFFSITE=1
-  else
-    log "WARN backup off-site copy not configured (S3_BACKUP_BUCKET empty)"
-  fi
-  export REQUIRE_OFFSITE
-  if BACKUP_MSG="$("${CHECK_BACKUP}" 2>&1)"; then
-    log "OK backup ${BACKUP_MSG}"
-  else
-    log "FAIL backup ${BACKUP_MSG}"
+  DEPLOY_DIR="${DEPLOY_PATH:-/opt/hoocon}"
+  BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-${DEPLOY_DIR}/.env.backup}"
+  if ! S3_BUCKET="$(hoocon_backup_env_get "${BACKUP_ENV_FILE}" "${DEPLOY_DIR}/.env" S3_BACKUP_BUCKET)"; then
+    log "FAIL backup unreadable ${BACKUP_ENV_FILE}"
     RC=1
+  else
+    if [[ -n "${S3_BUCKET}" ]]; then
+      REQUIRE_OFFSITE=1
+    else
+      log "WARN backup off-site copy not configured (S3_BACKUP_BUCKET empty)"
+    fi
+    export REQUIRE_OFFSITE
+    if BACKUP_MSG="$("${CHECK_BACKUP}" 2>&1)"; then
+      log "OK backup ${BACKUP_MSG}"
+    else
+      log "FAIL backup ${BACKUP_MSG}"
+      RC=1
+    fi
   fi
 fi
 

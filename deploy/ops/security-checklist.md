@@ -35,16 +35,26 @@ STAFF_API_ENABLED=False   # включать ТОЛЬКО если мобиль�
 
 ## 3. Бэкапы вне VPS (CFG-3)
 
-`scripts/backup-vps.sh` кладёт dump+media+private_media в
-`${DEPLOY_PATH}/backups/` **на том же хосте** — при потере VPS теряется всё.
+`scripts/backup-vps.sh` создаёт `hoocon.dump` и `private_media.tar.gz` сразу с
+правами `0600` (`umask 077`, без окна `0644`) в `${DEPLOY_PATH}/backups/`.
+`scripts/backup-offsite.sh` шифрует оба файла через `rclone crypt` в
+`<prefix>/db-crypt/<STAMP>/` и fail-closed требует `S3_BACKUP_CRYPT_PASSWORD`.
 
 - [ ] Nightly `backup-vps.sh` по cron (03:00 UTC, `deploy/cron/hoocon-vps.cron`)
-- [ ] Синк наружу: раз в день `rsync`/`rclone` каталога `backups/` на
-      внешнее хранилище (второй хост / S3-совместимое / офисный NAS)
-      — отдельно от VPS, с другими креденшелами
-- [ ] `private_media.tar.gz` — PII и документы: шифрованное хранилище,
-      доступ только у владельца (chmod 600 уже в скрипте)
-- [ ] Restore drill раз в квартал по `deploy/ops/backups-restore.md`
+- [ ] Все `S3_BACKUP_*` (S3 key + crypt password/salt) лежат в root-only
+      `/opt/hoocon/.env.backup` (`0600`), не в `/opt/hoocon/.env`, который
+      `docker-compose.prod.yml` пробрасывает в `web`/`celery`; офлайн-копия пароля —
+      в менеджере паролей владельца
+- [ ] Старый S3-ключ отозван; для `backup-writer` проверен `AccessDenied` на delete,
+      чтение legacy `<prefix>/db/*` и изменение lifecycle
+- [ ] Bucket Policy ограничивает VPS key объектами `<prefix>/db-crypt/*` и
+      `<prefix>/media/*`, явно запрещает `GetObject`/`GetObjectVersion` на
+      `<prefix>/db/*` и запрещает удаление и изменение политики/ACL
+- [ ] В бакете включено versioning; lifecycle содержит и `Expiration`, и
+      `NoncurrentVersionExpiration`; через 33–35 дней `list-object-versions`
+      подтверждает 0 версий под `<prefix>/db/`
+- [ ] В свежем backup-каталоге есть `OFFSITE_OK`; restore drill раз в квартал по
+      `deploy/ops/backups-restore.md`, включая расшифровку офлайн-паролем
 
 ## 4. Ограничения и лимиты (зафиксировано в коде)
 
