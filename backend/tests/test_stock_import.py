@@ -434,3 +434,292 @@ def test_apply_stock_reports_unknown_codes_in_stable_order() -> None:
     """Ключи шли в порядке хэша set: отчёт и запись менялись от запуска к запуску."""
     report = apply_stock_rows([("ZZ-UNKNOWN", 1), ("AA-UNKNOWN", 2), ("MM-UNKNOWN", 3)])
     assert report.unknown_codes == ["AA-UNKNOWN", "MM-UNKNOWN", "ZZ-UNKNOWN"]
+
+
+@pytest.mark.django_db
+def test_full_stock_upload_zeroes_absent_skus() -> None:
+    """Полная выгрузка 1С: отсутствующий в файле артикул снимается с остатка."""
+    from datetime import date
+
+    from catalog.etl.stock_snapshots import record_stock_snapshot
+    from catalog.models import SKU, Category, Product, StockSnapshotLine
+
+    cat = Category.objects.create(name="Полный склад", slug="stock-full-zero-cat")
+    product = Product.objects.create(name="Склад", slug="stock-full-zero-product", category=cat)
+    skus = []
+    for index in range(4):
+        code = f"FULL-{index}"
+        skus.append(
+            SKU.objects.create(
+                product=product,
+                name=code,
+                slug=code.lower(),
+                sku_code=code,
+                stock_qty=10,
+                stock_qty_ma=2 if code == "FULL-3" else 0,
+            ),
+        )
+    record_stock_snapshot([(sku.sku_code, 10) for sku in skus], taken_on=date(2026, 10, 1))
+
+    report = import_stock_xlsx(
+        _xlsx_bytes([["Артикул", "Свободно"], ["FULL-0", 1], ["FULL-1", 2], ["FULL-2", 3]]),
+        taken_on=date(2026, 10, 21),
+        source_name="Остатки товаров на 21 октября 2026.xlsx",
+    )
+
+    for sku in skus:
+        sku.refresh_from_db()
+    assert [sku.stock_qty for sku in skus[:3]] == [1, 2, 3]
+    assert skus[3].stock_qty == 0
+    assert skus[3].stock_qty_ma == 0
+    assert skus[3].stock_updated_at is not None
+    assert report.updated == 3
+    assert report.zeroed == 1
+    assert "обнулено" in report.summary()
+    assert report.snapshot_kept is False
+    assert StockSnapshotLine.objects.filter(snapshot__taken_on=date(2026, 10, 21)).count() == 3
+
+
+@pytest.mark.django_db
+def test_short_stock_upload_does_not_zero_absent_skus() -> None:
+    """Короткая правка меняет только свои строки и не трогает остальные остатки."""
+    from datetime import date
+
+    from catalog.etl.stock_snapshots import record_stock_snapshot
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="Короткий склад", slug="stock-short-zero-cat")
+    product = Product.objects.create(name="Склад", slug="stock-short-zero-product", category=cat)
+    codes = [f"SHORT-{index}" for index in range(8)]
+    skus = [
+        SKU.objects.create(
+            product=product,
+            name=code,
+            slug=code.lower(),
+            sku_code=code,
+            stock_qty=10,
+        )
+        for code in codes
+    ]
+    record_stock_snapshot([(code, 10) for code in codes], taken_on=date(2026, 10, 1))
+
+    report = import_stock_xlsx(
+        _xlsx_bytes([["Артикул", "Свободно"], ["SHORT-0", 3]]),
+        taken_on=date(2026, 10, 21),
+        source_name="правка.xlsx",
+    )
+
+    for sku in skus:
+        sku.refresh_from_db()
+    assert skus[0].stock_qty == 3
+    assert [sku.stock_qty for sku in skus[1:]] == [10] * 7
+    assert report.zeroed == 0
+    assert report.snapshot_kept is True
+    assert "Артикулы, которых нет в файле, не менялись." in report.summary()
+
+
+@pytest.mark.django_db
+def test_forced_full_stock_upload_zeroes_absent_skus() -> None:
+    """``force_snapshot`` означает полную выгрузку и для короткого файла."""
+    from datetime import date
+
+    from catalog.etl.stock_snapshots import record_stock_snapshot
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="Принудительный склад", slug="stock-force-zero-cat")
+    product = Product.objects.create(name="Склад", slug="stock-force-zero-product", category=cat)
+    codes = [f"FORCE-{index}" for index in range(8)]
+    skus = [
+        SKU.objects.create(
+            product=product,
+            name=code,
+            slug=code.lower(),
+            sku_code=code,
+            stock_qty=10,
+            stock_qty_ma=1,
+        )
+        for code in codes
+    ]
+    record_stock_snapshot([(code, 10) for code in codes], taken_on=date(2026, 10, 1))
+
+    report = import_stock_xlsx(
+        _xlsx_bytes([["Артикул", "Свободно"], ["FORCE-0", 3]]),
+        taken_on=date(2026, 10, 21),
+        source_name="полная.xlsx",
+        force_snapshot=True,
+    )
+
+    for sku in skus:
+        sku.refresh_from_db()
+    assert skus[0].stock_qty == 3
+    assert all(sku.stock_qty == 0 and sku.stock_qty_ma == 0 for sku in skus[1:])
+    assert report.updated == 1
+    assert report.zeroed == 7
+    assert report.snapshot_kept is False
+
+
+@pytest.mark.django_db
+def test_apply_stock_zero_missing_zeroes_only_unmentioned_nonzero_skus() -> None:
+    """Упомянутая битая строка не обнуляется; уже нулевой SKU не считается обнулённым."""
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="Нули", slug="stock-zero-unit-cat")
+    product = Product.objects.create(name="Склад", slug="stock-zero-unit-product", category=cat)
+
+    def make(code: str, qty: int, qty_ma: int = 0) -> SKU:
+        return SKU.objects.create(
+            product=product,
+            name=code,
+            slug=code.lower(),
+            sku_code=code,
+            stock_qty=qty,
+            stock_qty_ma=qty_ma,
+        )
+
+    present = make("UNIT-IN", 1)
+    missing = make("UNIT-MISSING", 7, 2)
+    already_zero = make("UNIT-ZERO", 0, 0)
+    bad = make("UNIT-BAD", 9, 4)
+
+    report = apply_stock_rows([("UNIT-IN", 5), ("UNIT-BAD", None)], zero_missing=True)
+
+    for sku in (present, missing, already_zero, bad):
+        sku.refresh_from_db()
+    assert present.stock_qty == 5
+    assert missing.stock_qty == 0
+    assert missing.stock_qty_ma == 0
+    assert missing.stock_updated_at is not None
+    assert already_zero.stock_updated_at is None
+    assert bad.stock_qty == 9
+    assert bad.stock_qty_ma == 4
+    assert report.updated == 1
+    assert report.zeroed == 1
+    assert report.bad_rows == 1
+
+
+@pytest.mark.django_db
+def test_apply_stock_zero_missing_treats_bare_h81_row_as_mentioning_editions() -> None:
+    """Bare-ключ H81 упоминает все издания корпуса, а чужое H81-издание обнуляется."""
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="H81", slug="stock-zero-h81-cat")
+    product = Product.objects.create(name="Склад", slug="stock-zero-h81-product", category=cat)
+
+    def make(code: str) -> SKU:
+        return SKU.objects.create(
+            product=product,
+            name=code,
+            slug=f"zero-{code.lower()}",
+            sku_code=code,
+            stock_qty=8,
+            stock_qty_ma=1,
+        )
+
+    first = make("H8121-BV265-24A")
+    second = make("H8121-BV265-230DS")
+    other = make("H8101-BV215A-24A")
+
+    report = apply_stock_rows([("H8121-BV265", 2)], zero_missing=True)
+
+    for sku in (first, second, other):
+        sku.refresh_from_db()
+    assert first.stock_qty == 2
+    assert second.stock_qty == 2
+    assert first.stock_qty_ma == 0
+    assert second.stock_qty_ma == 0
+    assert other.stock_qty == 0
+    assert other.stock_qty_ma == 0
+    assert report.updated == 2
+    assert report.zeroed == 1
+
+
+@pytest.mark.django_db
+def test_apply_stock_zero_missing_ma_only_row_zeroes_base_qty() -> None:
+    """В полной выгрузке строка только 4–20 мА означает нулевой базовый остаток."""
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="mA", slug="stock-zero-ma-cat")
+    product = Product.objects.create(name="Склад", slug="stock-zero-ma-product", category=cat)
+    sku = SKU.objects.create(
+        product=product,
+        name="DA15",
+        slug="stock-zero-da15fu24-as",
+        sku_code="DA15FU24-AS",
+        stock_qty=9,
+        stock_qty_ma=0,
+    )
+
+    report = apply_stock_rows([("DA15FU24-AS 4-20mA", 60)], zero_missing=True)
+
+    sku.refresh_from_db()
+    assert sku.stock_qty == 0
+    assert sku.stock_qty_ma == 60
+    assert report.updated == 1
+    assert report.zeroed == 0
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    "rows",
+    [
+        [("PROTECT-UNKNOWN", 5)],
+        [("PROTECT-KNOWN", None)],
+        [],
+    ],
+)
+def test_apply_stock_zero_missing_requires_numeric_match(rows: list[tuple[str, int | None]]) -> None:
+    """Неизвестный, полностью битый или пустой файл не может обнулить склад."""
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="Защита", slug="stock-zero-protect-cat")
+    product = Product.objects.create(name="Склад", slug="stock-zero-protect-product", category=cat)
+    sku = SKU.objects.create(
+        product=product,
+        name="KNOWN",
+        slug="stock-zero-protect-known",
+        sku_code="PROTECT-KNOWN",
+        stock_qty=7,
+        stock_qty_ma=2,
+    )
+
+    report = apply_stock_rows(rows, zero_missing=True)
+
+    sku.refresh_from_db()
+    assert sku.stock_qty == 7
+    assert sku.stock_qty_ma == 2
+    assert sku.stock_updated_at is None
+    assert report.zeroed == 0
+
+
+@pytest.mark.django_db
+def test_apply_stock_default_keeps_absent_skus() -> None:
+    """Без ``zero_missing`` поведение merge-not-wipe сохраняется."""
+    from catalog.models import SKU, Category, Product
+
+    cat = Category.objects.create(name="Merge", slug="stock-zero-default-cat")
+    product = Product.objects.create(name="Склад", slug="stock-zero-default-product", category=cat)
+    present = SKU.objects.create(
+        product=product,
+        name="IN",
+        slug="stock-zero-default-in",
+        sku_code="DEFAULT-IN",
+        stock_qty=1,
+    )
+    absent = SKU.objects.create(
+        product=product,
+        name="OUT",
+        slug="stock-zero-default-out",
+        sku_code="DEFAULT-OUT",
+        stock_qty=7,
+        stock_qty_ma=2,
+    )
+
+    report = apply_stock_rows([("DEFAULT-IN", 5)])
+
+    present.refresh_from_db()
+    absent.refresh_from_db()
+    assert present.stock_qty == 5
+    assert absent.stock_qty == 7
+    assert absent.stock_qty_ma == 2
+    assert absent.stock_updated_at is None
+    assert report.zeroed == 0

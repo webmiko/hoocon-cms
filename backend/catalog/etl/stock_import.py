@@ -2,7 +2,8 @@
 
 Expected columns (first sheet): ``Артикул`` and qty as ``Свободно`` /
 ``Остатки`` / ``Остаток``. Only catalog SKUs are updated; unknown артикулы
-are ignored (merge, not wipe).
+are ignored. Full 1C exports zero catalog SKUs absent from the file;
+short correction files only merge their own rows.
 """
 
 from __future__ import annotations
@@ -64,6 +65,7 @@ class StockImportReport:
     """Counters from one stock XLSX apply."""
 
     updated: int = 0
+    zeroed: int = 0
     ignored_unknown: int = 0
     bad_rows: int = 0
     skipped_blank: int = 0
@@ -79,9 +81,13 @@ class StockImportReport:
             if more > 0:
                 sample = f"{sample}… (+{more})"
             unknown_hint = f" (примеры: {sample})"
-        kept = " Снимок склада не заменён." if self.snapshot_kept else ""
+        kept = ""
+        if self.snapshot_kept:
+            kept = " Снимок склада не заменён. Артикулы, которых нет в файле, не менялись."
+        zeroed = f"обнулено (нет в файле): {self.zeroed}; " if self.zeroed else ""
         return (
             f"Обновлено: {self.updated}; "
+            f"{zeroed}"
             f"неизвестных артикулов: {self.ignored_unknown}{unknown_hint}; "
             f"битых строк: {self.bad_rows}; "
             f"пустых: {self.skipped_blank}.{kept}"
@@ -295,11 +301,16 @@ def parse_stock_rows(file_obj: BinaryIO | BytesIO) -> list[tuple[str, int | None
         workbook.close()
 
 
-def apply_stock_rows(rows: list[tuple[str, int | None]]) -> StockImportReport:
+def apply_stock_rows(rows: list[tuple[str, int | None]], *, zero_missing: bool = False) -> StockImportReport:
     """Update ``SKU.stock_qty`` / ``stock_qty_ma`` for known codes; ignore unknown.
 
-    Catalog SKUs absent from ``rows`` keep their previous quantities.
-    Duplicate артикул in the file: last row wins (per bucket).
+    With ``zero_missing=False`` catalog SKUs absent from ``rows`` keep their
+    previous quantities. With ``zero_missing=True`` (a full 1C export) every
+    unmentioned non-zero SKU is zeroed, but only after at least one catalog
+    SKU receives a numeric value; mentioned SKUs include exact keys and
+    electrical editions whose bare H81/H8205 key is present, even when their
+    own row is non-numeric. Duplicate артикул in the file: last row wins
+    (per bucket).
 
     A row whose article contains ``4-20 mA`` / ``4-20mA`` updates
     ``stock_qty_ma`` and does **not** overwrite ``stock_qty``. A base row
@@ -314,9 +325,11 @@ def apply_stock_rows(rows: list[tuple[str, int | None]]) -> StockImportReport:
 
     Args:
         rows: Parsed ``(sku_code, qty_or_None)`` pairs.
+        zero_missing: Treat the file as a full export and zero unmentioned SKUs.
 
     Returns:
-        Import counters.
+        Import counters. ``updated`` counts SKUs receiving a file value;
+        ``zeroed`` counts absent SKUs reset to zero.
     """
     report = StockImportReport()
     if not rows:
@@ -349,16 +362,34 @@ def apply_stock_rows(rows: list[tuple[str, int | None]]) -> StockImportReport:
     )
     sku_by_key: dict[str, SKU] = {}
     skus_by_bare: dict[str, list[SKU]] = {}
+    sku_keys: dict[int, str] = {}
     for sku in skus:
         key = normalize_stock_article_key(sku.sku_code)
         if not key:
             continue
+        sku_keys[sku.pk] = key
         # Prefer first SKU for a key; identical aliases should be unique.
         sku_by_key.setdefault(key, sku)
         for bare_fn in (h81_kit_bare_stock_key, h8205_lav_bare_stock_key):
             bare = bare_fn(key)
             if bare is not None and bare != key:
                 skus_by_bare.setdefault(bare, []).append(sku)
+
+    file_keys = set(base_by_key) | set(ma_by_key)
+    mentioned_ids: set[int] = set()
+    if zero_missing:
+        for sku in skus:
+            sku_key = sku_keys.get(sku.pk)
+            if not sku_key:
+                continue
+            if sku_key in file_keys:
+                mentioned_ids.add(sku.pk)
+                continue
+            for bare_fn in (h81_kit_bare_stock_key, h8205_lav_bare_stock_key):
+                bare = bare_fn(sku_key)
+                if bare is not None and bare != sku_key and bare in file_keys:
+                    mentioned_ids.add(sku.pk)
+                    break
 
     now = timezone.now()
     to_update: list[SKU] = []
@@ -396,22 +427,39 @@ def apply_stock_rows(rows: list[tuple[str, int | None]]) -> StockImportReport:
             applied = True
         if ma_entry is not None and ma_entry[1] is not None:
             for sku in targets:
+                if zero_missing and base_entry is None:
+                    sku.stock_qty = 0
                 sku.stock_qty_ma = ma_entry[1]
                 _touch(sku)
             applied = True
         if not applied:
             continue
 
-    if to_update:
+    report.updated = len(to_update)
+    zeroed_skus: list[SKU] = []
+    if zero_missing and to_update:
+        for sku in skus:
+            if sku.pk in mentioned_ids:
+                continue
+            if sku.stock_qty == 0 and sku.stock_qty_ma == 0:
+                continue
+            sku.stock_qty = 0
+            sku.stock_qty_ma = 0
+            sku.stock_updated_at = now
+            zeroed_skus.append(sku)
+    report.zeroed = len(zeroed_skus)
+
+    changed = to_update + zeroed_skus
+    if changed:
         with transaction.atomic():
             SKU.objects.bulk_update(
-                to_update,
+                changed,
                 ["stock_qty", "stock_qty_ma", "stock_updated_at"],
             )
-        report.updated = len(to_update)
         logger.info(
-            "stock_import updated=%s ignored_unknown=%s bad_rows=%s",
+            "stock_import updated=%s zeroed=%s ignored_unknown=%s bad_rows=%s",
             report.updated,
+            report.zeroed,
             report.ignored_unknown,
             report.bad_rows,
         )
@@ -473,19 +521,27 @@ def import_stock_xlsx(
 ) -> StockImportReport:
     """Parse an XLSX stream, store a dated snapshot, and update live stock.
 
-    A workbook with fewer than half the articles of the stored export updates
-    live quantity only. ``force_snapshot`` stores it anyway (historical 1C files).
+    A full 1C export also zeros catalog SKUs absent from the file: in that
+    export absence means no warehouse remainder. A workbook with fewer than
+    half the articles of the stored export is a correction or template: it
+    updates only its own rows and keeps the warehouse snapshot. With no
+    snapshot stored yet, the file counts as the first full export.
+    ``force_snapshot`` declares the file a full export, so short historical
+    1C files both replace their dated snapshot and zero absent SKUs. The
+    ``import_stock_snapshots --live-latest`` command loads such full 1C files.
 
     Args:
         file_obj: Binary workbook (``.xlsx``).
         taken_on: Export date. Filename date, then today, when omitted.
         source_name: Original file name, used for the date and the snapshot label.
         apply_live: When False, only the snapshot is stored.
-        force_snapshot: Store the file even when it is shorter than the last export.
+        force_snapshot: Treat the file as a full export even when it is shorter
+            than the last export.
 
     Returns:
         Import report. ``updated`` is 0 when live stock is left unchanged.
-        ``snapshot_kept`` is True when a short file did not replace the snapshot.
+        ``zeroed`` counts absent SKUs reset by a full export. ``snapshot_kept``
+        is True when a short file did not replace the snapshot.
 
     Raises:
         StockImportError: invalid workbook / headers.
@@ -501,11 +557,12 @@ def import_stock_xlsx(
     )
 
     rows = parse_stock_rows(file_obj)
-    report = apply_stock_rows(rows) if apply_live else StockImportReport()
     when = taken_on or stock_date_from_filename(source_name) or timezone.localdate()
     if not isinstance(when, date):
         raise StockImportError("Дата выгрузки должна быть календарной датой.")
-    if force_snapshot or not snapshot_rows_are_partial(rows, taken_on=when):
+    full_export = force_snapshot or not snapshot_rows_are_partial(rows, taken_on=when)
+    report = apply_stock_rows(rows, zero_missing=full_export) if apply_live else StockImportReport()
+    if full_export:
         record_stock_snapshot(rows, taken_on=when, source_name=source_name)
     else:
         report.snapshot_kept = True
