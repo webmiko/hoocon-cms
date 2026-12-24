@@ -1375,6 +1375,7 @@ def ensure_ball_valve_series(series: BallValveSeries) -> dict[str, int]:
 
 def _kit_series_description(kit: H81KitSeries) -> str:
     join_label = "Резьба" if kit.is_brass else "Соединение"
+    run_time_line = f"– Время срабатывания: {kit.run_time}.\n" if kit.run_time else ""
     return normalize_tech_copy(
         f"""
 Электрический шаровой кран {kit.ways} DN {kit.dn} серии {kit.kit}
@@ -1387,8 +1388,7 @@ def _kit_series_description(kit: H81KitSeries) -> str:
 – {join_label}: {kit.thread}.
 – Материал корпуса: {kit.material}.
 – Вид: {kit.ways}.
-– Время срабатывания: {kit.run_time}.
-– Степень защиты привода: {kit.family.ip_rating}.
+{run_time_line}– Степень защиты привода: {kit.family.ip_rating}.
 – Ручное управление: есть.
 {WARRANTY_BULLET}
 
@@ -1411,6 +1411,7 @@ def _kit_sku_description(kit: H81KitSeries, sku_code: str) -> str:
     )
     volt = variant.voltage or "?"
     join_word = "резьба" if kit.is_brass else "соединение"
+    run_time_lines = [f"Время срабатывания: {kit.run_time}."] if kit.run_time else []
     lines = [
         (
             f"Электрический шаровой кран {kit.ways} DN {kit.dn} "
@@ -1421,7 +1422,7 @@ def _kit_sku_description(kit: H81KitSeries, sku_code: str) -> str:
         (f"{WORKING_MEDIUM_INLINE}; температура среды –9…+95 °C; {join_word} {kit.thread}."),
         f"Номинальное напряжение: {volt} В.",
         f"Управление: {control_label} ({aux_label}).",
-        f"Время срабатывания: {kit.run_time}.",
+        *run_time_lines,
         "",
         "Область применения:",
         "– Системы обработки воздуха.",
@@ -1496,7 +1497,7 @@ def _kit_family_description(kit: H81KitSeries) -> str:
 {WORKING_MEDIUM_BULLET}
 – Рабочая температура среды: –9…+95 °C.
 – Материал корпуса: {kit.material}.
-– Время срабатывания: {kit.run_time} (зависит от DN у части серий).
+– Время срабатывания: {kit.family.run_time_summary()}.
 – Степень защиты привода: {kit.family.ip_rating}.
 – Ручное управление: есть.
 {WARRANTY_BULLET}

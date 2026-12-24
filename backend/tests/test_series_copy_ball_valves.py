@@ -447,6 +447,159 @@ def test_ensure_and_enrich_flanged_h8103_bv265() -> None:
 
 
 @pytest.mark.django_db
+def test_h81_flanged_specs_written_from_ru_catalog_2026() -> None:
+    """ETL writes RU-catalog power/IP/run-time and omits unwritten H8108 large-DN time."""
+    from catalog.etl.series_copy_ball_valves import (
+        apply_flanged_kit_enrichment,
+        flanged_kit_series,
+    )
+
+    Category.objects.create(name="Комплекты", slug="komplekty")
+    for code in (
+        "H8103-BV265",
+        "H8103-BV2100",
+        "H8107-BV265",
+        "H8107-BV2100",
+        "H8108-BV265",
+        "H8108-BV2100",
+        "H8121-BV265",
+        "H8121-BV2100",
+    ):
+        kit = next(k for k in flanged_kit_series() if k.code == code)
+        apply_flanged_kit_enrichment(kit, import_images=False, attach_pdf=False)
+
+    def attrs(sku_code: str) -> dict[str, str]:
+        sku = SKU.objects.get(sku_code=sku_code)
+        return {
+            av.attribute.slug: av.value for av in AttributeValue.objects.filter(sku=sku).select_related("attribute")
+        }
+
+    power_45 = "В рабочем режиме: 4,5 Вт / В режиме ожидания: 1 Вт"
+    power_5 = "В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт"
+    assert attrs("H8103-BV265-24A")["power-consumption"] == power_45
+    assert attrs("H8103-BV2100-24A")["power-consumption"] == power_5
+    assert attrs("H8121-BV265-24A")["power-consumption"] == power_45
+    assert attrs("H8121-BV2100-24A")["power-consumption"] == power_5
+
+    h8107_small = attrs("H8107-BV265-24A")
+    h8107_large = attrs("H8107-BV2100-24A")
+    assert h8107_small["power-consumption"] == power_45
+    assert h8107_large["power-consumption"] == power_45
+    assert h8107_small["run-time"] == "< 100 с"
+    assert h8107_large["run-time"] == "< 160 с"
+    assert h8107_small["ip-rating"] == "IP44"
+
+    h8108_small = attrs("H8108-BV265-24A")
+    h8108_large = attrs("H8108-BV2100-24A")
+    power_12 = "В рабочем режиме: 12 Вт / В режиме ожидания: 1 Вт"
+    assert h8108_small["power-consumption"] == power_12
+    assert h8108_large["power-consumption"] == power_12
+    assert h8108_small["run-time"] == "< 20 с"
+    assert "run-time" not in h8108_large
+    assert h8108_small["ip-rating"] == "IP44"
+
+    h8107_product = SKU.objects.get(sku_code="H8107-BV265-24A").product
+    assert "< 100 с (DN65–DN80); < 160 с (DN100–DN150)" in h8107_product.description
+    assert "IP44" in h8107_product.description
+
+    small_sku = SKU.objects.get(sku_code="H8108-BV265-24A")
+    large_sku = SKU.objects.get(sku_code="H8108-BV2100-24A")
+    assert "Время срабатывания: < 20 с." in small_sku.description
+    assert "Время срабатывания:" not in large_sku.description
+    assert "< 20 с (DN65–DN80)" in small_sku.product.description
+
+
+@pytest.mark.django_db
+def test_h81_ru_catalog_data_migration_updates_stored_specs_without_manual_rows() -> None:
+    """Existing published SKU rows get the same RU-catalog values on deploy."""
+    import importlib
+
+    from django.apps import apps
+
+    from catalog.etl.attr_write import set_sku_attribute
+
+    migration = importlib.import_module("catalog.migrations.0030_align_h81_flanged_specs")
+    category = Category.objects.create(name="Комплекты", slug="komplekty")
+    product_07 = Product.objects.create(
+        category=category,
+        name="H8107",
+        slug="h8107",
+        description=("– Время срабатывания: < 150 с (зависит от DN у части серий).\n– Степень защиты привода: IP54."),
+    )
+    product_08 = Product.objects.create(
+        category=category,
+        name="H8108",
+        slug="h8108",
+        description=("– Время срабатывания: < 20 с (зависит от DN у части серий).\n– Степень защиты привода: IP54."),
+    )
+    product_03 = Product.objects.create(category=category, name="H8103", slug="h8103")
+    product_21 = Product.objects.create(category=category, name="H8121", slug="h8121")
+
+    def make_sku(code: str, product: Product, power: str, run_time: str) -> SKU:
+        sku = SKU.objects.create(
+            product=product,
+            name=code,
+            slug=code.casefold(),
+            sku_code=code,
+            description=f"Шапка.\nВремя срабатывания: {run_time}.\n\nОбласть применения:",
+        )
+        set_sku_attribute(sku, slug="power-consumption", value=power, name="Потребляемая мощность", unit="")
+        set_sku_attribute(sku, slug="run-time", value=run_time, name="Время срабатывания", unit="")
+        set_sku_attribute(sku, slug="ip-rating", value="IP54", name="Степень защиты корпуса", unit="")
+        return sku
+
+    old_power_5 = "В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт"
+    h8103_small = make_sku("H8103-BV265-24A", product_03, old_power_5, "< 150 с")
+    h8121_small = make_sku("H8121-BV280-24A", product_21, old_power_5, "< 150 с")
+    h8107_small = make_sku("H8107-BV265-24A", product_07, old_power_5, "< 150 с")
+    h8107_large = make_sku("H8107-BV2100-24A", product_07, old_power_5, "< 150 с")
+    h8108_large = make_sku(
+        "H8108-BV2100-24A", product_08, "В рабочем режиме: 15 Вт / В режиме ожидания: 3 Вт", "< 20 с"
+    )
+    manual = make_sku("H8107-BV280-24A", product_07, old_power_5, "< 150 с")
+    locked = make_sku("H8108-BV2125-24A", product_08, "В рабочем режиме: 15 Вт / В режиме ожидания: 3 Вт", "< 20 с")
+    AttributeValue.objects.filter(sku=manual).update(is_manual=True)
+    SKU.objects.filter(pk=locked.pk).update(copy_locked=True)
+    Product.objects.filter(pk=product_08.pk).update(copy_locked=True)
+
+    migration.align_h81_flanged_specs(apps, None)
+
+    def stored(sku: SKU) -> dict[str, str]:
+        return dict(AttributeValue.objects.filter(sku=sku).values_list("attribute__slug", "value"))
+
+    power_45 = "В рабочем режиме: 4,5 Вт / В режиме ожидания: 1 Вт"
+    assert stored(h8103_small)["power-consumption"] == power_45
+    assert stored(h8121_small)["power-consumption"] == power_45
+    assert stored(h8107_small)["power-consumption"] == power_45
+    assert stored(h8107_small)["run-time"] == "< 100 с"
+    assert stored(h8107_small)["ip-rating"] == "IP44"
+    assert stored(h8107_large)["run-time"] == "< 160 с"
+    assert stored(h8108_large)["power-consumption"] == "В рабочем режиме: 12 Вт / В режиме ожидания: 1 Вт"
+    assert stored(h8108_large)["ip-rating"] == "IP44"
+    assert "run-time" not in stored(h8108_large)
+    assert stored(manual)["power-consumption"] == "В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт"
+
+    h8107_small.refresh_from_db()
+    h8108_large.refresh_from_db()
+    locked.refresh_from_db()
+    product_07.refresh_from_db()
+    product_08.refresh_from_db()
+    assert "Время срабатывания: < 100 с." in h8107_small.description
+    assert "Время срабатывания:" not in h8108_large.description
+    assert "Время срабатывания: < 20 с." in locked.description
+    assert "< 100 с (DN65–DN80); < 160 с (DN100–DN150)" in product_07.description
+    assert "< 20 с (зависит от DN у части серий)" in product_08.description
+    assert "IP44" in product_07.description
+    assert "IP54" in product_08.description
+
+    Product.objects.filter(pk=product_08.pk).update(copy_locked=False)
+    migration.align_h81_flanged_specs(apps, None)
+    product_08.refresh_from_db()
+    assert "< 20 с (DN65–DN80)" in product_08.description
+    assert "IP44" in product_08.description
+
+
+@pytest.mark.django_db
 @requires_store_csv
 def test_merge_brass_bv_onto_8100_dn_products() -> None:
     """Legacy ``sharovoy-kran-bv215`` SKUs move to ``8100-bv215`` + 301."""
