@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { ga4ConfigParams, yandexMetrikaInitOptions } from "./yandexMetrikaInit";
+import { ga4ConfigParams, isWebvisorRestrictedPath, yandexMetrikaInitOptions } from "./yandexMetrikaInit";
 
 describe("yandexMetrikaInitOptions", () => {
   it("matches Metrika cabinet flags for webvisor and ecommerce", () => {
@@ -36,4 +36,46 @@ describe("yandexMetrikaInitOptions", () => {
     expect(params.page_location).not.toContain("secret");
     expect(params.page_referrer).not.toContain("other");
   });
+});
+
+describe("isWebvisorRestrictedPath — audit M-1 closed routes", () => {
+  it.each(["/account", "/account/", "/account/quotes", "/account/profile", "/kp", "/kp/"])(
+    "closes %s",
+    (path) => {
+      expect(isWebvisorRestrictedPath(path)).toBe(true);
+    },
+  );
+
+  it.each([
+    "/",
+    "/catalog",
+    "/catalog/da/da24-a",
+    "/login",
+    "/register",
+    "/consultation",
+    "/accountant",
+    "/kpi",
+  ])("keeps public %s open", (path) => {
+    expect(isWebvisorRestrictedPath(path)).toBe(false);
+  });
+});
+
+describe("yandexMetrikaInitOptions webvisor by route", () => {
+  it.each(["https://hoocon.ru/account", "https://hoocon.ru/account/quotes", "https://hoocon.ru/kp?t=secret#t=x"])(
+    "disables webvisor and clickmap when the counter initializes on %s",
+    (url) => {
+      const options = yandexMetrikaInitOptions("", url);
+      expect(options.webvisor).toBe(false);
+      expect(options.clickmap).toBe(false);
+    },
+  );
+
+  it.each(["https://hoocon.ru/", "https://hoocon.ru/catalog/da/da24-a", "https://hoocon.ru/login"])(
+    "keeps webvisor and clickmap on public %s",
+    (url) => {
+      const options = yandexMetrikaInitOptions("", url);
+      expect(options.webvisor).toBe(true);
+      expect(options.clickmap).toBe(true);
+    },
+  );
 });

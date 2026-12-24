@@ -13,6 +13,7 @@ set -euo pipefail
 
 DEPLOY_PATH="${DEPLOY_PATH:-/opt/hoocon}"
 BACKUP_ROOT="${BACKUP_ROOT:-${DEPLOY_PATH}/backups}"
+BACKUP_ENV_FILE="${BACKUP_ENV_FILE:-${DEPLOY_PATH}/.env.backup}"
 MEDIA_PATH="${MEDIA_PATH:-/var/www/hoocon/media}"
 PRIVATE_MEDIA_PATH="${PRIVATE_MEDIA_PATH:-/var/www/hoocon/private_media}"
 RETENTION_DAYS="${RETENTION_DAYS:-7}"
@@ -31,14 +32,21 @@ mkdir -p "${DEST}"
 echo "==> backup ${STAMP} → ${DEST}"
 
 echo "==> pg_dump"
-docker compose exec -T db \
-  pg_dump -U "${DB_USER}" -d "${DB_NAME}" --no-owner --no-acl -Fc \
-  > "${DEST}/hoocon.dump"
+(
+  umask 077
+  docker compose exec -T db \
+    pg_dump -U "${DB_USER}" -d "${DB_NAME}" --no-owner --no-acl -Fc \
+    > "${DEST}/hoocon.dump"
+)
+chmod 600 "${DEST}/hoocon.dump"
 ls -lh "${DEST}/hoocon.dump"
 
 # With an S3 bucket configured, media is copied incrementally by
 # backup-offsite.sh; a nightly 12 GB local tar (x3 kept) only eats the disk.
-if [[ -n "$(hoocon_env_get .env S3_BACKUP_BUCKET)" ]]; then
+if ! S3_BUCKET="$(hoocon_backup_env_get "${BACKUP_ENV_FILE}" "${DEPLOY_PATH}/.env" S3_BACKUP_BUCKET)"; then
+  exit 1
+fi
+if [[ -n "${S3_BUCKET}" ]]; then
   echo "==> media tar skipped (S3_BACKUP_BUCKET set; media goes off-site)"
 elif [[ -d "${MEDIA_PATH}" ]]; then
   echo "==> media tar (${MEDIA_PATH})"
@@ -52,8 +60,11 @@ fi
 # Call recordings, client documents, mail/chat attachments, RMA photos.
 if [[ -d "${PRIVATE_MEDIA_PATH}" ]]; then
   echo "==> private media tar (${PRIVATE_MEDIA_PATH})"
-  tar -C "$(dirname "${PRIVATE_MEDIA_PATH}")" -czf "${DEST}/private_media.tar.gz" \
-    "$(basename "${PRIVATE_MEDIA_PATH}")"
+  (
+    umask 077
+    tar -C "$(dirname "${PRIVATE_MEDIA_PATH}")" -czf "${DEST}/private_media.tar.gz" \
+      "$(basename "${PRIVATE_MEDIA_PATH}")"
+  )
   chmod 600 "${DEST}/private_media.tar.gz"
   ls -lh "${DEST}/private_media.tar.gz"
 else
@@ -64,7 +75,7 @@ echo "${STAMP}" > "${DEST}/COMPLETED"
 
 # Off-site copy (S3). A failure must not discard the finished local backup:
 # the run stays COMPLETED, lacks OFFSITE_OK, and monitor-health.sh alerts.
-"$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-offsite.sh" "${DEST}" \
+BACKUP_ENV_FILE="${BACKUP_ENV_FILE}" "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/backup-offsite.sh" "${DEST}" \
   || echo "WARN: offsite copy failed; local backup kept" >&2
 
 # shellcheck disable=SC1091

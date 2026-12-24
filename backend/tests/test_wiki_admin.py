@@ -204,7 +204,9 @@ def test_seed_wiki_novosystem_guide() -> None:
     assert "+7 (499) 995-12-77" in doc.body
     assert "Переадресация 1" in doc.body
     assert "кто ответил первым" in doc.body
-    assert "Александра и Ларисы" in doc.body
+    assert "Кирилла и Виктории" in doc.body
+    assert "204" in doc.body
+    assert "205" in doc.body
     assert "в сценарий не входят" not in doc.body
     assert "Личные мобильные в этот дозвон не входят" in doc.body
     assert "called_phone_number" in doc.body
@@ -897,6 +899,11 @@ def test_seed_wiki_full_stock_upload_zeroes_absent_articles() -> None:
     call_command("seed_wiki", stdout=StringIO())
     guide = WikiDocument.objects.get(slug="admin-3-0-manager-guide")
     body, changelog = guide.body.split('id="changelog"', 1)
+    assert 'id="changelog-uis-two-managers"' in changelog
+    assert changelog.index("changelog-uis-two-managers") < changelog.index("changelog-stock-absent-zero")
+    uis_row = changelog.split('id="changelog-uis-two-managers"', 1)[1].split("</tr>", 1)[0]
+    assert "Кирилл" in uis_row and "Виктория" in uis_row
+    assert "204" in uis_row and "205" in uis_row
     assert 'id="changelog-stock-absent-zero"' in changelog
     assert changelog.index("changelog-stock-absent-zero") < changelog.index("changelog-company-intake-guard")
     row = changelog.split('id="changelog-stock-absent-zero"', 1)[1].split("</tr>", 1)[0]

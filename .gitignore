@@ -54,6 +54,7 @@ docker-compose.local.yml
 
 # Переменные окружения
 .env
+.env.backup
 .env.local
 .env.*.local
 !.env.example

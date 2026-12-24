@@ -881,7 +881,12 @@ export function SupportWidget() {
   return (
     <div
       ref={rootRef}
-      className={open ? `${styles.root} ${styles.rootOpen}` : styles.root}
+      /* ym-hide-content: переписка и контакты клиента не уходят в Вебвизор (аудит M-1). */
+      className={
+        open
+          ? `${styles.root} ${styles.rootOpen} ym-hide-content`
+          : `${styles.root} ym-hide-content`
+      }
     >
       {open ? (
         <section

@@ -97,10 +97,17 @@ class KitFamily:
     power_std: str
     power_fast_small: str
     power_fast_large: str
-    # Inclusive DN bands for families with split power tables (H8101/02/05).
+    # Inclusive DN bands for families with split power tables (H8101/02/03/05/21).
     power_bands: tuple[tuple[int, int, str], ...] = ()
-    # Inclusive DN bands for split run-time tables (H8105).
+    # Inclusive DN bands for split run-time tables (H8105/07/08).
     run_time_bands: tuple[tuple[int, int, str], ...] = ()
+
+    def run_time_summary(self) -> str:
+        """DN-qualified run-time label for a family-level Product card."""
+        if not self.run_time_bands:
+            return self.run_time
+        parts = [f"{text} (DN{lo}–DN{hi})" for lo, hi, text in self.run_time_bands if text]
+        return "; ".join(parts) or self.run_time
 
 
 KIT_FAMILIES: tuple[KitFamily, ...] = (
@@ -147,9 +154,13 @@ KIT_FAMILIES: tuple[KitFamily, ...] = (
         body_kind="flanged_std",
         material="ВЧШГ",
         connection="фланцевое PN16",
-        power_std="В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт",
+        power_std="",
         power_fast_small="",
         power_fast_large="",
+        power_bands=(
+            (65, 80, "В рабочем режиме: 4,5 Вт / В режиме ожидания: 1 Вт"),
+            (100, 150, "В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт"),
+        ),
     ),
     KitFamily(
         prefix="H8104",
@@ -202,28 +213,33 @@ KIT_FAMILIES: tuple[KitFamily, ...] = (
     KitFamily(
         prefix="H8107",
         speed_label="стандартная",
-        run_time="< 150 с",
-        ip_rating="IP54",
+        run_time="",
+        ip_rating="IP44",
         drive_note="DA",
         body_kind="flanged_std",
         material="ВЧШГ",
         connection="фланцевое PN16",
-        power_std="В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт",
+        power_std="В рабочем режиме: 4,5 Вт / В режиме ожидания: 1 Вт",
         power_fast_small="",
         power_fast_large="",
+        run_time_bands=(
+            (65, 80, "< 100 с"),
+            (100, 150, "< 160 с"),
+        ),
     ),
     KitFamily(
         prefix="H8108",
         speed_label="быстродействующая",
-        run_time="< 20 с",
-        ip_rating="IP54",
+        run_time="",
+        ip_rating="IP44",
         drive_note="DA",
         body_kind="flanged_std",
         material="ВЧШГ",
         connection="фланцевое PN16",
-        power_std="",
-        power_fast_small="В рабочем режиме: 8 Вт / В режиме ожидания: 1 Вт",
-        power_fast_large="В рабочем режиме: 15 Вт / В режиме ожидания: 3 Вт",
+        power_std="В рабочем режиме: 12 Вт / В режиме ожидания: 1 Вт",
+        power_fast_small="",
+        power_fast_large="",
+        run_time_bands=((65, 80, "< 20 с"),),
     ),
     KitFamily(
         prefix="H8121",
@@ -234,9 +250,13 @@ KIT_FAMILIES: tuple[KitFamily, ...] = (
         body_kind="flanged_h8121",
         material="ВЧШГ",
         connection="фланцевое PN16",
-        power_std="В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт",
+        power_std="",
         power_fast_small="",
         power_fast_large="",
+        power_bands=(
+            (65, 80, "В рабочем режиме: 4,5 Вт / В режиме ожидания: 1 Вт"),
+            (100, 150, "В рабочем режиме: 5 Вт / В режиме ожидания: 1 Вт"),
+        ),
     ),
     KitFamily(
         prefix="H8122",
@@ -411,11 +431,11 @@ def body_meta_for_h81(kit_prefix: str, body: str) -> tuple[str, str, str] | None
 
 
 def _band_value(bands: tuple[tuple[int, int, str], ...], dn: int) -> str:
-    """Return the first band text whose inclusive DN range covers ``dn``."""
+    """Return the band text for ``dn`` without extrapolating outside catalog ranges."""
     for lo, hi, text in bands:
         if lo <= dn <= hi:
             return text
-    return bands[-1][2] if bands else ""
+    return ""
 
 
 def h81_kit_edition_sku_codes(kit: H81KitSeries) -> list[str]:

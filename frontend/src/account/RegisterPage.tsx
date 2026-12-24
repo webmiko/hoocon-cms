@@ -98,7 +98,7 @@ export default function RegisterPage() {
 
   if (challengeId) {
     return (
-      <div className={styles.page}>
+      <div className={`${styles.page} ym-hide-content`}>
         <Seo title="Подтверждение почты" description="Подтверждение почты личного кабинета Hoocon." noindex />
         <h1 className={styles.title}>Подтвердите почту</h1>
         <p className={styles.intro}>
@@ -137,7 +137,7 @@ export default function RegisterPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ym-hide-content`}>
       <Seo title="Регистрация" description="Регистрация личного кабинета клиента Hoocon." noindex />
       <h1 className={styles.title}>Регистрация</h1>
       <p className={styles.intro}>

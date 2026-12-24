@@ -81,7 +81,7 @@ export default function LoginPage() {
   }
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} ym-hide-content`}>
       <Seo
         title="Вход в личный кабинет"
         description="Вход в личный кабинет клиента Hoocon."

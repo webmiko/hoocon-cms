@@ -352,7 +352,12 @@ export function LeadForm({
 
   return (
     <form
-      className={compact ? `${styles.form} ${styles.formCompact}` : styles.form}
+      /* ym-hide-content: имя, телефон, почта и компания не уходят в Вебвизор (аудит M-1). */
+      className={
+        compact
+          ? `${styles.form} ${styles.formCompact} ym-hide-content`
+          : `${styles.form} ym-hide-content`
+      }
       onSubmit={handleSubmit}
     >
       <div className={styles.honeypot} aria-hidden="true">
