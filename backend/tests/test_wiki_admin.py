@@ -186,6 +186,41 @@ def test_seed_wiki_admin_3_0_covers_crm_ops() -> None:
 
 
 @pytest.mark.django_db
+def test_seed_wiki_admin_3_0_my_day_section() -> None:
+    """Раздел 2б «Мой день»: очередь дня описана в основном тексте, не только в журнале."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    call_command("seed_wiki", stdout=StringIO())
+    doc = WikiDocument.objects.get(slug="admin-3-0-manager-guide")
+    assert 'id="myday"' in doc.body
+    assert 'href="#myday"' in doc.body
+    main = doc.body.split('id="changelog"', 1)[0]
+    assert "Мой день: с чего начинается работа" in main
+    assert "Начните с этого" in main
+    for group in (
+        "Новые заявки",
+        "Клиенты пишут в чат",
+        "Звонки на сегодня",
+        "КП без ответа",
+        "Пора вернуться к клиентам",
+        "Мои заявки в работе",
+    ):
+        assert group in main
+    for button in ("Взять в работу", "Записать итог", "Выдать клиенту", "Взять диалог"):
+        assert button in main
+    assert "Клиент согласился" in main
+    assert "Вернуться к клиенту" in main
+    # Старый контур «очередь — блок "Сегодня" на панели» из основного текста ушёл.
+    assert "Очередь на сегодня — блок «Сегодня»" not in main
+    assert "очередь — блок «Сегодня» на панели" not in main
+    # Строка журнала об актуализации — выше записи про двух менеджеров.
+    assert 'id="changelog-guide-myday-refresh"' in doc.body
+    assert doc.body.index("changelog-guide-myday-refresh") < doc.body.index("changelog-uis-two-managers")
+
+
+@pytest.mark.django_db
 def test_seed_wiki_novosystem_guide() -> None:
     """Вики Новосистем: виджет, ЛК UIS, ID сотрудника; ссылка в руководстве 3.0."""
     from io import StringIO
@@ -632,7 +667,7 @@ def test_seed_wiki_admin_toggles_leave_checkboxes_for_rows_and_token() -> None:
 
 @pytest.mark.django_db
 def test_seed_wiki_admin_section_is_called_leads() -> None:
-    """Меню админки в руководстве называется «Лиды», кабинет клиента — «Заявки»."""
+    """Журнал хранит историю названий раздела: «Лиды» → «Заявки»; в основном тексте — «Заявки»."""
     from io import StringIO
 
     from django.core.management import call_command
@@ -643,6 +678,12 @@ def test_seed_wiki_admin_section_is_called_leads() -> None:
     assert "В кабинете клиента по-прежнему «Заявки»" in guide.body
     changelog = guide.body.split('id="changelog"', 1)[1]
     assert changelog.index("changelog-leads-label") < changelog.index("changelog-stock-movement")
+    assert 'id="changelog-leads-to-zayavki-done"' in guide.body
+    assert changelog.index("changelog-leads-to-zayavki-done") < changelog.index("changelog-leads-label")
+    main = guide.body.split('id="changelog"', 1)[0]
+    import re as _re
+
+    assert not _re.search(r"\bлид(?:а|у|ом|е|ы|ов|ам|ами|ах)?\b", main, _re.IGNORECASE)
 
 
 @pytest.mark.django_db
