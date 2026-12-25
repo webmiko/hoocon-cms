@@ -1361,7 +1361,7 @@ class PlannedTouch(models.Model):
         null=True,
         blank=True,
         related_name="planned_touches",
-        verbose_name="лид",
+        verbose_name="заявка",
     )
     assignee: models.ForeignKey | None = models.ForeignKey(  # type: ignore[misc]
         settings.AUTH_USER_MODEL,

@@ -6,4 +6,4 @@ class LeadsConfig(AppConfig):
 
     default_auto_field = "django.db.models.BigAutoField"
     name = "leads"
-    verbose_name = "Лиды"
+    verbose_name = "Заявки"

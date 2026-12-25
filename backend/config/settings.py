@@ -433,7 +433,7 @@ UNFOLD = {
                         "link": reverse_lazy("admin:index"),
                     },
                     {
-                        "title": _("Лиды"),
+                        "title": _("Заявки"),
                         "icon": "inbox",
                         "link": reverse_lazy("admin:leads_lead_changelist"),
                         "badge": "config.unfold_callbacks.badge_new_leads",

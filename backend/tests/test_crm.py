@@ -125,7 +125,7 @@ def test_client_change_form_lists_leads_inline(client, django_user_model) -> Non
     html = client.get(url).content.decode()
     assert "Заявка А" in html
     assert "Заявка Б" in html
-    assert "лиды клиента" in html.lower()
+    assert "заявки клиента" in html.lower()
     # Unfold action_list (e.g. История) — phone shell relocates into «Ещё» via JS.
     # The top toolbar is gone; its actions live in the panel above the form.
     assert "data-hoocon-phone-action-list" not in html

@@ -14,7 +14,7 @@ from datetime import date, timedelta
 # Queue and flags parsed from the «Заметки» column of the client template.
 _QUEUE: tuple[tuple[str, str], ...] = (
     ("not_called", "Не прозвонен"),
-    ("new_lead", "Новый лид"),
+    ("new_lead", "Новая заявка"),
     ("no_answer", "Не дозвонились"),
     ("in_work", "В работе"),
     ("interested", "Заинтересованы"),

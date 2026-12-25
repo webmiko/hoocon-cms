@@ -112,7 +112,7 @@ _PROMOTED_MODELS: dict[str, tuple[dict[str, str], ...]] = {
             "title": "Заявки",
             "icon": "inbox",
             "section": "work",
-            "description": "Лиды с сайта, статусы и ответственные.",
+            "description": "Заявки с сайта, статусы и ответственные.",
             "badge": "leads",
         },
     ),
