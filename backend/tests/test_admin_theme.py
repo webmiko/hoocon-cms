@@ -176,7 +176,7 @@ def test_clients_sidebar_link_uses_company_permission() -> None:
 
 @pytest.mark.django_db
 def test_sidebar_hides_leads_without_view_permission() -> None:
-    """Staff without leads.view_lead must not see Лиды in Unfold sidebar."""
+    """Staff without leads.view_lead must not see Заявки in Unfold sidebar."""
     staff = User.objects.create_user(
         username="staff-noperm-nav",
         email="staff-noperm-nav@example.com",

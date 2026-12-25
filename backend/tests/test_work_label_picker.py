@@ -207,3 +207,14 @@ def test_company_post_rejects_foreign_inactive_not_on_card(client) -> None:
     assert response.status_code == 200
     assert foreign not in company.work_labels.all()
     assert list(company.work_labels.values_list("pk", flat=True)) == [legacy.pk]
+
+
+@pytest.mark.django_db
+def test_seeded_work_labels_have_no_lead_wording() -> None:
+    """Каталог отметок говорит «заявка»: parse-строки Excel не зависят от отображаемых имён."""
+    from crm.outreach import ensure_work_labels
+    from crm.work_labels import WORK_LABELS
+
+    assert all("лид" not in spec.name.lower() for spec in WORK_LABELS)
+    ensure_work_labels()
+    assert WorkLabel.objects.get(code="new_lead").name == "Новая заявка"
