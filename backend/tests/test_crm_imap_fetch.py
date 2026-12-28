@@ -39,6 +39,7 @@ def _raw_email(
     body: str = "Текст письма",
     in_reply_to: str | None = None,
     references: str | None = None,
+    cc_addr: str | None = None,
     attachment: tuple[str, bytes] | None = None,
 ) -> bytes:
     """Build a raw RFC-822 message for the fake IMAP store."""
@@ -46,6 +47,8 @@ def _raw_email(
     msg["Message-ID"] = message_id
     msg["From"] = from_addr
     msg["To"] = to_addr
+    if cc_addr:
+        msg["Cc"] = cc_addr
     msg["Subject"] = subject
     msg["Date"] = "Mon, 06 Oct 2026 10:00:00 +0300"
     if in_reply_to:
@@ -564,6 +567,173 @@ def test_requests_intake_skips_ordinary_mail_and_keeps_a_quote_request(
     assert Lead.objects.filter(email="yurich@bk.ru").exists()
     assert Lead.objects.filter(email="olga@corp.test").exists()
     assert InboundMailboxState.get_solo().last_uid == 7
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("default_from", ["noreply@hoocon.ru", "Hoocon <noreply@hoocon.ru>"])
+def test_noreply_lead_notice_does_not_open_a_lead(
+    _imap: dict[int, bytes],
+    settings: Any,
+    default_from: str,
+) -> None:
+    """Служебное письмо noreply про заявку остаётся в ящике и не становится клиентом."""
+    settings.DEFAULT_FROM_EMAIL = default_from
+    _imap[8] = _raw_email(
+        message_id="<lead-8-new@hoocon.ru>",
+        from_addr="noreply <noreply@hoocon.ru>",
+        subject="Новая заявка #8: Запрос КП от Иван",
+        body="Поступила новая заявка с сайта Hoocon.",
+    )
+    _imap[9] = _raw_email(
+        message_id="<lead-8-taken@hoocon.ru>",
+        from_addr="noreply <noreply@hoocon.ru>",
+        subject="Re: Новая заявка #8: Запрос КП от Иван",
+        body="Заявка #8 уже в работе у Лариса.",
+        in_reply_to="<lead-8-new@hoocon.ru>",
+    )
+
+    fetch_inbound_email()
+
+    assert not Client.objects.filter(email="noreply@hoocon.ru").exists()
+    assert not Lead.objects.filter(email="noreply@hoocon.ru").exists()
+    assert not EmailMessage.objects.filter(from_email="noreply@hoocon.ru").exists()
+    assert InboundMailboxState.get_solo().last_uid == 9
+
+
+@pytest.mark.django_db
+def test_reply_to_noreply_notice_does_not_seed_related_uids_in_requests_mode(
+    _imap: dict[int, bytes],
+    settings: Any,
+) -> None:
+    """Пропущенное письмо noreply не делает ответ клиента «связанным» в режиме заявок."""
+    _requests_only()
+    settings.DEFAULT_FROM_EMAIL = "noreply@hoocon.ru"
+    _imap[8] = _raw_email(
+        message_id="<lead-8-new@hoocon.ru>",
+        from_addr="noreply <noreply@hoocon.ru>",
+        subject="Новая заявка #8: Запрос КП от Иван",
+        body="Поступила новая заявка с сайта Hoocon.",
+    )
+    _imap[9] = _raw_email(
+        message_id="<partner-reply-8@corp.test>",
+        from_addr="Partner <partner@corp.test>",
+        subject="Re: Ок",
+        body="Хорошо.",
+        in_reply_to="<lead-8-new@hoocon.ru>",
+    )
+
+    fetch_inbound_email()
+
+    assert Client.objects.count() == 0
+    assert Lead.objects.count() == 0
+    assert EmailMessage.objects.count() == 0
+    assert InboundMailboxState.get_solo().last_uid == 9
+
+
+@pytest.mark.django_db
+def test_staff_reply_in_noreply_notice_thread_with_real_subject_is_skipped(
+    _imap: dict[int, bytes],
+    settings: Any,
+) -> None:
+    """Внутренний ответ менеджера в цепочке noreply не входит в CRM даже с темой заявки."""
+    from django.contrib.auth import get_user_model
+
+    _requests_only()
+    settings.DEFAULT_FROM_EMAIL = "noreply@hoocon.ru"
+    get_user_model().objects.create_user(
+        username="alexander",
+        email="alexander@hoocon.ru",
+        password="password12",
+        is_staff=True,
+    )
+    _imap[8] = _raw_email(
+        message_id="<lead-8-new@hoocon.ru>",
+        from_addr="noreply <noreply@hoocon.ru>",
+        subject="Новая заявка #8: Запрос КП от Иван",
+        body="Поступила новая заявка с сайта Hoocon.",
+    )
+    for uid, to_addr in ((9, "noreply@hoocon.ru"), (10, "sales@hoocon.ru")):
+        _imap[uid] = _raw_email(
+            message_id=f"<manager-reply-{uid}@hoocon.ru>",
+            from_addr="Александр <alexander@hoocon.ru>",
+            to_addr=to_addr,
+            subject="Re: Новая заявка #8: Запрос КП от Иван",
+            body="Принято.",
+            in_reply_to="<lead-8-new@hoocon.ru>",
+        )
+
+    fetch_inbound_email()
+
+    assert Client.objects.count() == 0
+    assert Lead.objects.count() == 0
+    assert EmailMessage.objects.count() == 0
+    assert InboundMailboxState.get_solo().last_uid == 10
+
+
+@pytest.mark.django_db
+def test_outbound_copy_kept_when_default_from_matches_staff_mailbox(
+    _imap: dict[int, bytes],
+    settings: Any,
+) -> None:
+    """DEFAULT_FROM_EMAIL=sales не глотает реальную исходящую копию клиенту."""
+    settings.DEFAULT_FROM_EMAIL = "sales@hoocon.ru"
+    buyer = Client.objects.create(email="buyer@example.test", name="Buyer")
+    EmailMessage.objects.create(
+        client=buyer,
+        direction=EmailDirection.INBOUND,
+        status=EmailStatus.RECEIVED,
+        to_email="sales@hoocon.ru",
+        from_email=buyer.email,
+        subject="КП",
+        body="Просим цену.",
+        message_id="<client-thread@example.test>",
+    )
+    _imap[8] = _raw_email(
+        message_id="<lead-8-new@hoocon.ru>",
+        from_addr="sales@hoocon.ru",
+        to_addr="sales@hoocon.ru",
+        subject="Новая заявка #8: Запрос КП от Иван",
+        body="Поступила новая заявка с сайта Hoocon.",
+    )
+    _imap[9] = _raw_email(
+        message_id="<outbound-buyer@hoocon.ru>",
+        from_addr="sales@hoocon.ru",
+        to_addr="buyer@example.test",
+        subject="Re: КП",
+        body="Отправляем коммерческое предложение.",
+    )
+    _imap[10] = _raw_email(
+        message_id="<thread-copy@hoocon.ru>",
+        from_addr="sales@hoocon.ru",
+        to_addr="sales@hoocon.ru",
+        subject="Re: КП",
+        body="Внутренняя пометка в сохранённой цепочке.",
+        in_reply_to="<client-thread@example.test>",
+    )
+    _imap[11] = _raw_email(
+        message_id="<cc-copy@hoocon.ru>",
+        from_addr="sales@hoocon.ru",
+        to_addr="sales@hoocon.ru",
+        cc_addr="buyer@example.test",
+        subject="Re: КП",
+        body="Копия клиенту в Cc.",
+        in_reply_to="<client-thread@example.test>",
+    )
+
+    fetch_inbound_email()
+
+    assert not EmailMessage.objects.filter(message_id="<lead-8-new@hoocon.ru>").exists()
+    assert not Lead.objects.exists()
+    row = EmailMessage.objects.get(message_id="<outbound-buyer@hoocon.ru>")
+    assert row.direction == EmailDirection.OUTBOUND
+    assert row.to_email == "buyer@example.test"
+    assert row.client == buyer
+    thread_copy = EmailMessage.objects.get(message_id="<thread-copy@hoocon.ru>")
+    assert thread_copy.client == buyer
+    cc_copy = EmailMessage.objects.get(message_id="<cc-copy@hoocon.ru>")
+    assert cc_copy.direction == EmailDirection.OUTBOUND
+    assert cc_copy.to_email == "buyer@example.test"
+    assert cc_copy.client == buyer
 
 
 @pytest.mark.django_db

@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 from datetime import timedelta
 from typing import Any, cast
+from urllib.parse import urlencode
 
 from django.contrib import admin, messages
 from django.contrib.admin import helpers
@@ -95,6 +96,7 @@ from leads.services import (
     scope_leads_for_manager,
     set_lead_status,
     take_lead_in_work,
+    valid_lead_take_token,
 )
 
 _LEAD_EDIT_QUERY = "edit"
@@ -1446,37 +1448,53 @@ class LeadAdmin(
         return custom + super().get_urls()
 
     def assign_me_view(self, request: HttpRequest, object_id: int) -> HttpResponse:
-        """Page from the sales letter: call, or take a lead that has no owner.
+        """Page from the signed sales-letter link: call, or take a lead that has no owner.
 
         GET does not assign. Mail scanners follow links, so the claim is a POST
         by a logged-in manager, same as «Взять» on the dashboard.
+
+        A colleague whose card scope is closed may open this status page only
+        with the signed sales-link token after another manager took the lead.
+        The page then names the owner but hides client contacts and the card link.
         """
         if not self.has_change_permission(request):
             raise PermissionDenied
         lead = get_object_or_404(Lead.objects.select_related("assignee"), pk=object_id)
-        if not lead_visible_to_manager(lead, request.user):
+        visible = lead_visible_to_manager(lead, request.user)
+        taken_by_other = bool(lead.assignee_id and lead.assignee_id != request.user.pk)
+        raw_token = (request.GET.get("t") or "").strip()
+        has_valid_token = valid_lead_take_token(lead.pk, raw_token)
+        if not visible and not (taken_by_other and has_valid_token):
             raise PermissionDenied
+        status_url = reverse("admin:leads_lead_assign_me", args=[lead.pk])
+        if has_valid_token:
+            status_url = f"{status_url}?{urlencode({'t': raw_token}, safe=':')}"
         if request.method == "POST":
+            if not visible:
+                return HttpResponseRedirect(status_url)
             lead, taken = take_lead_in_work(lead, request.user)
             if not taken:
-                raise PermissionDenied
+                return HttpResponseRedirect(status_url)
             messages.success(request, "Вы взяли заявку.")
             return HttpResponseRedirect(reverse("admin:leads_lead_change", args=[lead.pk]))
         elif request.method != "GET":
             return HttpResponseNotAllowed(["GET", "POST"])
-        owner = ""
-        if lead.assignee_id and lead.assignee_id != request.user.pk:
-            owner = manager_display_name(lead.assignee)
-        phone = (lead.phone or "").strip()
+        owner = manager_display_name(lead.assignee) if taken_by_other else ""
+        phone = (lead.phone or "").strip() if visible else ""
         digits = "".join(ch for ch in phone if ch.isdigit() or ch == "+")
         context = {
             **self.admin_site.each_context(request),
             "title": f"Заявка #{lead.pk}",
-            "lead": lead,
+            "lead_pk": lead.pk,
+            "lead_name": lead.name if visible else "",
+            "lead_company": lead.company if visible else "",
+            "lead_phone": phone,
+            "can_open": visible,
+            "is_done": lead.status == Lead.LeadStatus.DONE,
             "owner": owner,
             "mine": lead.assignee_id == request.user.pk,
             "call_href": f"tel:{digits}" if digits else "",
-            "open_url": reverse("admin:leads_lead_change", args=[lead.pk]),
+            "open_url": reverse("admin:leads_lead_change", args=[lead.pk]) if visible else "",
         }
         return render(request, "admin/leads/lead/assign_me.html", context)
 

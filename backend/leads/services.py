@@ -13,6 +13,7 @@ from typing import Any
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
+from django.core.signing import BadSignature, Signer
 from django.db import transaction
 from django.db.models import (
     Avg,
@@ -854,6 +855,30 @@ def _notify_mail_domain() -> str:
     return host or "hoocon.ru"
 
 
+_LEAD_TAKE_TOKEN_SALT = "leads.assign_me.sales"
+
+
+def build_lead_take_token(lead_id: int) -> str:
+    """Signed token embedded in the sales-letter «Взять» link.
+
+    Proves the manager came from the shared sales notice rather than
+    enumerating arbitrary lead IDs.
+    """
+    return Signer(salt=_LEAD_TAKE_TOKEN_SALT).sign(str(lead_id))
+
+
+def valid_lead_take_token(lead_id: int, raw_token: str) -> bool:
+    """True when ``raw_token`` is a valid sales-link token for ``lead_id``."""
+    token = (raw_token or "").strip()
+    if not token:
+        return False
+    try:
+        unsigned = Signer(salt=_LEAD_TAKE_TOKEN_SALT).unsign(token)
+    except BadSignature:
+        return False
+    return unsigned == str(lead_id)
+
+
 def build_lead_admin_url(lead_id: int) -> str:
     """Absolute Admin change URL for a lead (for email body).
 
@@ -895,7 +920,8 @@ def render_lead_notification(lead: Lead) -> tuple[str, str, str]:
     take_url = ""
     call_url = ""
     if assignee is None:
-        take_url = f"{site_url}{reverse('admin:leads_lead_assign_me', args=[lead.pk])}"
+        token = build_lead_take_token(lead.pk)
+        take_url = f"{site_url}{reverse('admin:leads_lead_assign_me', args=[lead.pk])}?t={token}"
         phone = (lead.phone or "").strip()
         digits = "".join(ch for ch in phone if ch.isdigit() or ch == "+")
         if digits:
