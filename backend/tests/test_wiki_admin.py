@@ -221,6 +221,25 @@ def test_seed_wiki_admin_3_0_my_day_section() -> None:
 
 
 @pytest.mark.django_db
+def test_seed_wiki_admin_3_0_manager_handover_section() -> None:
+    """Раздел 6б «Передача дел менеджера» и запись в журнале обновлений."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    call_command("seed_wiki", stdout=StringIO())
+    doc = WikiDocument.objects.get(slug="admin-3-0-manager-guide")
+    assert 'id="handover"' in doc.body
+    assert 'href="#handover"' in doc.body
+    assert 'id="changelog-manager-handover"' in doc.body
+    assert doc.body.index("changelog-manager-handover") < doc.body.index("changelog-lead-taken-mail")
+    assert "/admin/crm/company/handover/" in doc.body
+    assert "Передать дела" in doc.body
+    assert "Отключить учётную запись сотрудника после передачи" in doc.body
+    assert "Яндекс 360" in doc.body
+
+
+@pytest.mark.django_db
 def test_seed_wiki_novosystem_guide() -> None:
     """Вики Новосистем: виджет, ЛК UIS, ID сотрудника; ссылка в руководстве 3.0."""
     from io import StringIO
