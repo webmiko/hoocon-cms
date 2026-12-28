@@ -222,8 +222,15 @@ class GroupedPermissionWidget(forms.Widget):
     class Media:
         js = ("admin/js/hoocon-admin-permissions.js",)
 
-    def __init__(self, attrs: dict[str, Any] | None = None, *, queryset: QuerySet[Permission] | None = None) -> None:
+    def __init__(
+        self,
+        attrs: dict[str, Any] | None = None,
+        *,
+        queryset: QuerySet[Permission] | None = None,
+        collapsible: bool = False,
+    ) -> None:
         self.queryset = queryset
+        self.collapsible = collapsible
         super().__init__(attrs)
 
     def get_context(self, name: str, value: Any, attrs: dict[str, Any] | None) -> dict[str, Any]:
@@ -232,8 +239,20 @@ class GroupedPermissionWidget(forms.Widget):
         if value:
             selected = {str(item) for item in value}
         qs = self.queryset if self.queryset is not None else Permission.objects.none()
-        context["permission_groups"] = build_permission_groups(qs)
+        groups = build_permission_groups(qs)
+        selected_count = sum(
+            1 for app in groups for model in app.models for perm in model.permissions if str(perm.pk) in selected
+        )
+        selected_app_slugs = {
+            app.slug
+            for app in groups
+            if any(str(perm.pk) in selected for model in app.models for perm in model.permissions)
+        }
+        context["permission_groups"] = groups
         context["selected_ids"] = selected
+        context["selected_count"] = selected_count
+        context["selected_app_slugs"] = selected_app_slugs
+        context["collapsible"] = self.collapsible
         context["standard_bulk_actions"] = STANDARD_PERMISSION_BULK_ACTIONS
         return context
 
@@ -306,7 +325,10 @@ def install_admin_permission_pickers() -> None:
         if remote is Permission and db_field.name in ("permissions", "user_permissions"):
             if field.queryset is None:
                 field.queryset = ordered_permission_queryset()
-            field.widget = GroupedPermissionWidget(queryset=field.queryset)
+            is_user_perms = db_field.name == "user_permissions"
+            field.widget = GroupedPermissionWidget(queryset=field.queryset, collapsible=is_user_perms)
+            if is_user_perms:
+                field.help_text = "Точечные права поверх групп (обычно достаточно выбрать группу выше)."
         elif remote is Group and db_field.name == "groups":
             if field.queryset is None:
                 field.queryset = Group.objects.order_by("name")

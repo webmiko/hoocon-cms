@@ -4465,6 +4465,107 @@ label.hoocon-bool-toggle,
   display: none !important;
 }
 
+.hoocon-perm-picker__fold {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--hoocon-hairline);
+  border-radius: var(--hoocon-radius);
+  overflow: clip;
+  background: var(--hoocon-surface);
+}
+
+.hoocon-perm-picker__fold-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--hoocon-section-gap);
+  min-height: var(--hoocon-row-min-h);
+  box-sizing: border-box;
+  padding: var(--hoocon-row-pad);
+  cursor: pointer;
+  list-style: none;
+  color: var(--hoocon-ink);
+  font-size: var(--hoocon-control-font);
+}
+
+.hoocon-perm-picker__fold-summary::-webkit-details-marker {
+  display: none;
+}
+
+.hoocon-perm-picker__fold-summary:focus-visible {
+  outline: 2px solid var(--hoocon-primary);
+  outline-offset: -2px;
+}
+
+.hoocon-perm-picker__fold-title {
+  min-width: 0;
+  font-weight: 700;
+}
+
+.hoocon-perm-picker__fold-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--hoocon-section-gap);
+  margin-left: auto;
+  color: var(--hoocon-quiet);
+  font-size: var(--hoocon-chip-font);
+}
+
+.hoocon-perm-picker__fold-meta::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid var(--hoocon-quiet);
+  border-bottom: 1.5px solid var(--hoocon-quiet);
+  transform: rotate(45deg);
+  transition: transform 0.15s var(--hoocon-ease);
+  flex: none;
+}
+
+.hoocon-perm-picker__fold[open] > .hoocon-perm-picker__fold-summary {
+  border-bottom: 1px solid var(--hoocon-hairline);
+  background: var(--hoocon-surface-muted);
+}
+
+.hoocon-perm-picker__fold[open] > .hoocon-perm-picker__fold-summary .hoocon-perm-picker__fold-meta::after {
+  margin-top: 0.2rem;
+  transform: rotate(-135deg);
+}
+
+.hoocon-perm-picker__fold-count {
+  padding: var(--hoocon-chip-pad);
+  border: 1px solid var(--hoocon-hairline);
+  border-radius: var(--hoocon-radius-pill);
+  background: var(--hoocon-surface);
+  color: var(--hoocon-quiet);
+  font-size: var(--hoocon-chip-font);
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.hoocon-perm-picker__fold-count--active {
+  background: color-mix(in srgb, var(--hoocon-primary) 10%, var(--hoocon-surface));
+  border-color: color-mix(in srgb, var(--hoocon-primary) 35%, transparent);
+  color: var(--hoocon-primary-hover);
+  font-weight: 700;
+}
+
+.dark .hoocon-perm-picker__fold-count--active,
+html.dark .hoocon-perm-picker__fold-count--active {
+  color: var(--hoocon-primary-on-dark);
+  border-color: color-mix(in srgb, var(--hoocon-primary-on-dark) 35%, transparent);
+}
+
+.hoocon-perm-picker__fold-body {
+  padding: var(--hoocon-group-inset);
+}
+
+#content-main form .hoocon-perm-picker__fold-body .hoocon-perm-picker {
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
 #content-main form .hoocon-perm-picker {
   display: block;
   width: 100%;
@@ -4530,19 +4631,38 @@ html.dark #content-main form .hoocon-perm-picker > .hoocon-perm-picker__app {
   background: rgb(24 24 27 / 0.55);
 }
 
-.dark #content-main form .hoocon-perm-picker > .hoocon-perm-picker__app .hoocon-perm-picker__app-title,
-html.dark #content-main form .hoocon-perm-picker > .hoocon-perm-picker__app .hoocon-perm-picker__app-title {
-  border-bottom-color: var(--border-base-800, #3f3f46);
-}
-
 .hoocon-perm-picker__app-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--hoocon-section-gap);
   cursor: pointer;
   list-style: none;
   padding: 0.65rem 0.85rem;
   font-weight: 700;
   font-size: 0.9375rem;
-  background: var(--hoocon-surface-muted, #f4f4f5);
-  border-bottom: 1px solid var(--border-base-200, #e4e4e7);
+  color: var(--hoocon-ink);
+  background: var(--hoocon-surface-muted);
+}
+
+.hoocon-perm-picker__app[open] > .hoocon-perm-picker__app-title {
+  border-bottom: 1px solid var(--hoocon-hairline);
+}
+
+.hoocon-perm-picker__app-title::after {
+  content: "";
+  width: 0.4rem;
+  height: 0.4rem;
+  border-right: 1.5px solid var(--hoocon-quiet);
+  border-bottom: 1.5px solid var(--hoocon-quiet);
+  transform: rotate(45deg);
+  transition: transform 0.15s var(--hoocon-ease);
+  flex: none;
+}
+
+.hoocon-perm-picker__app[open] > .hoocon-perm-picker__app-title::after {
+  margin-top: 0.2rem;
+  transform: rotate(-135deg);
 }
 
 .hoocon-perm-picker__app-title::-webkit-details-marker {

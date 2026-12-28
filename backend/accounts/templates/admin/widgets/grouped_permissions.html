@@ -1,3 +1,13 @@
+{% if collapsible %}
+<details class="hoocon-perm-picker__fold" data-hoocon-perm-fold>
+  <summary class="hoocon-perm-picker__fold-summary">
+    <span class="hoocon-perm-picker__fold-title">Список прав</span>
+    <span class="hoocon-perm-picker__fold-meta">
+      <span class="hoocon-perm-picker__fold-count{% if selected_count %} hoocon-perm-picker__fold-count--active{% endif %}" data-hoocon-perm-count>{% if selected_count %}Выбрано: {{ selected_count }}{% else %}Не назначены{% endif %}</span>
+    </span>
+  </summary>
+  <div class="hoocon-perm-picker__fold-body">
+{% endif %}
 <div class="hoocon-perm-picker" data-hoocon-perm-picker>
   <div class="hoocon-perm-picker__toolbar">
     <input
@@ -10,7 +20,7 @@
     >
   </div>
   {% for app in permission_groups %}
-    <details class="hoocon-perm-picker__app" open data-hoocon-perm-app>
+    <details class="hoocon-perm-picker__app"{% if not collapsible or app.slug in selected_app_slugs %} open{% endif %} data-hoocon-perm-app>
       <summary class="hoocon-perm-picker__app-title">{{ app.label }}</summary>
       <div class="hoocon-perm-picker__app-body">
         <div class="hoocon-perm-picker__bulk" data-hoocon-perm-bulk>
@@ -68,3 +78,7 @@
     <p class="hoocon-perm-picker__empty">Нет доступных прав.</p>
   {% endfor %}
 </div>
+{% if collapsible %}
+  </div>
+</details>
+{% endif %}
