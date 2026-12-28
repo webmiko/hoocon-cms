@@ -1,22 +1,33 @@
 {% extends "admin/base_site.html" %}
 
 {% block content %}
-  <h1>Заявка #{{ lead.pk }}</h1>
-  <p>{{ lead.name }}{% if lead.company %} · {{ lead.company }}{% endif %}</p>
-  {% if lead.phone %}<p>Телефон: {{ lead.phone }}</p>{% endif %}
-  {% if mine %}
-    <p>Заявка уже у вас.</p>
-  {% elif owner %}
-    <p>Заявку ведёт {{ owner }}.</p>
-  {% else %}
-    <p>Ответственного нет. Возьмите заявку, если будете её вести.</p>
-    <form method="post">
-      {% csrf_token %}
-      <button type="submit" class="button">Взять</button>
-    </form>
+  <h1>Заявка #{{ lead_pk }}</h1>
+  {% if owner %}
+    {% if is_done %}
+      <p>Заявка уже завершена (вёл {{ owner }}).</p>
+      <p>Клиенту из первого письма не пишите: по заявке уже отработали.</p>
+    {% else %}
+      <p>Заявка уже в работе у {{ owner }}.</p>
+      <p>Клиенту из первого письма не пишите: заявку ведёт этот менеджер.</p>
+    {% endif %}
+    {% if can_open %}
+      <p><a href="{{ open_url }}">Открыть заявку</a></p>
+    {% endif %}
+  {% elif can_open %}
+    <p>{{ lead_name }}{% if lead_company %} · {{ lead_company }}{% endif %}</p>
+    {% if lead_phone %}<p>Телефон: {{ lead_phone }}</p>{% endif %}
+    {% if mine %}
+      <p>Заявка уже у вас.</p>
+    {% else %}
+      <p>Ответственного нет. Возьмите заявку, если будете её вести.</p>
+      <form method="post">
+        {% csrf_token %}
+        <button type="submit" class="button">Взять</button>
+      </form>
+    {% endif %}
+    <p>
+      {% if call_href %}<a href="{{ call_href }}">Позвонить</a> · {% endif %}
+      <a href="{{ open_url }}">Открыть заявку</a>
+    </p>
   {% endif %}
-  <p>
-    {% if call_href %}<a href="{{ call_href }}">Позвонить</a> · {% endif %}
-    <a href="{{ open_url }}">Открыть заявку</a>
-  </p>
 {% endblock %}

@@ -12,6 +12,7 @@ from django.test import Client, override_settings
 from leads.models import Lead
 from leads.services import (
     build_lead_admin_url,
+    build_lead_take_token,
     count_new_leads,
     parse_notify_emails,
     render_lead_notification,
@@ -302,8 +303,9 @@ def test_unassigned_lead_email_offers_call_and_take() -> None:
     )
     _subject, text_body, html_body = render_lead_notification(lead)
     take = f"https://hoocon.ru/admin/leads/lead/{lead.pk}/assign-me/"
-    assert take in text_body
-    assert take in html_body
+    signed_take = f"{take}?t={build_lead_take_token(lead.pk)}"
+    assert signed_take in text_body
+    assert signed_take in html_body
     assert "Взять" in html_body
     assert "tel:+74951112233" in html_body
     assert "Позвонить" in html_body
@@ -344,9 +346,123 @@ def test_take_link_does_not_assign_until_post() -> None:
     second = Client()
     second.force_login(other)
     blocked = second.post(url)
-    assert blocked.status_code == 403
+    assert blocked.status_code == 302
+    assert blocked.url == url
+    evil = second.post(f"{url}?t=evil")
+    assert evil.status_code == 302
+    assert evil.url == url
+    assert "evil" not in evil.url
+    shown = second.get(url)
+    assert shown.status_code == 200
+    body = shown.content.decode()
+    assert "уже в работе" in body
+    assert "Взять" not in body
+    assert "Открыть заявку" in body
+    assert reverse("admin:leads_lead_change", args=[lead.pk]) in body
     lead.refresh_from_db()
     assert lead.assignee_id == owner.pk
+
+
+@pytest.mark.django_db
+def test_colleague_sees_who_took_the_lead_from_the_sales_link() -> None:
+    """A signed sales link shows who took the lead, without PII or card access."""
+    from django.contrib.auth.models import Group
+    from django.urls import reverse
+
+    from accounts.roles import GROUP_MANAGER
+    from accounts.services import ensure_staff_groups
+
+    ensure_staff_groups()
+    group = Group.objects.get(name=GROUP_MANAGER)
+    owner = User.objects.create_user(
+        username="take-owner",
+        email="take-owner@hoocon.ru",
+        password="password12",
+        first_name="Лариса",
+        is_staff=True,
+        is_active=True,
+    )
+    other = User.objects.create_user(
+        username="take-other",
+        email="take-other@hoocon.ru",
+        password="password12",
+        first_name="Пётр",
+        is_staff=True,
+        is_active=True,
+    )
+    owner.groups.add(group)
+    other.groups.add(group)
+    lead = Lead.objects.create(
+        name="Мария",
+        company="ООО «Спецпривод»",
+        email="maria-scope@example.com",
+        phone="84951112233",
+        message="Срок поставки.",
+    )
+    url = reverse("admin:leads_lead_assign_me", args=[lead.pk])
+    signed_url = f"{url}?t={build_lead_take_token(lead.pk)}"
+    first = Client()
+    first.force_login(owner)
+    assert first.post(url).status_code == 302
+
+    anonymous = Client().get(signed_url)
+    assert anonymous.status_code == 302
+    assert "/admin/login/" in anonymous.url
+
+    colleague = Client()
+    colleague.force_login(other)
+    opened = colleague.get(signed_url)
+    body = opened.content.decode()
+    assert opened.status_code == 200
+    assert "уже в работе у Лариса" in body
+    assert "Взять" not in body
+    assert "Мария" not in body
+    assert "Спецпривод" not in body
+    assert "84951112233" not in body
+    assert "maria-scope@example.com" not in body
+    assert reverse("admin:leads_lead_change", args=[lead.pk]) not in body
+
+    blocked = colleague.post(signed_url)
+    assert blocked.status_code == 302
+    assert blocked.url == signed_url
+    lead.refresh_from_db()
+    assert lead.assignee_id == owner.pk
+
+    card = colleague.get(reverse("admin:leads_lead_change", args=[lead.pk]))
+    assert card.status_code in {302, 403, 404}
+    assert card.status_code != 200
+
+    assert colleague.get(url).status_code == 403
+    assert colleague.post(url).status_code == 403
+    assert colleague.get(f"{url}?t=bad").status_code == 403
+    assert colleague.post(f"{url}?t=bad").status_code == 403
+    foreign_token = build_lead_take_token(lead.pk + 999)
+    assert colleague.get(f"{url}?t={foreign_token}").status_code == 403
+    assert colleague.post(f"{url}?t={foreign_token}").status_code == 403
+    lead.refresh_from_db()
+    assert lead.assignee_id == owner.pk
+
+    lead.status = Lead.LeadStatus.DONE
+    lead.save(update_fields=["status"])
+    done = colleague.get(signed_url)
+    done_body = done.content.decode()
+    assert done.status_code == 200
+    assert "уже завершена" in done_body
+    assert "уже в работе" not in done_body
+    assert "Мария" not in done_body
+    assert "Спецпривод" not in done_body
+    assert "84951112233" not in done_body
+
+    closed_pool_lead = Lead.objects.create(
+        name="Закрытый общий пул",
+        email="closed-pool@example.com",
+        message="Старая заявка без ответственного.",
+        status=Lead.LeadStatus.DONE,
+        assignee=None,
+    )
+    closed_url = reverse("admin:leads_lead_assign_me", args=[closed_pool_lead.pk])
+    closed_signed_url = f"{closed_url}?t={build_lead_take_token(closed_pool_lead.pk)}"
+    assert colleague.get(closed_signed_url).status_code == 403
 
 
 @pytest.mark.django_db
@@ -401,8 +517,13 @@ def test_taking_a_free_lead_replies_in_the_sales_thread(
     reply = mail.outbox[1]
     assert reply.to == ["sales@hoocon.ru"]
     assert reply.subject == f"Re: {first.subject}"
-    assert "Взята в работу: Лариса." in reply.body
-    assert "уже с ответственным менеджером" in reply.body
+    assert reply.from_email == "crm@hoocon.ru"
+    assert f"Заявка #{lead.pk} уже в работе у Лариса." in reply.body
+    assert "Клиенту из первого письма не пишите" in reply.body
+    html = reply.alternatives[0][0]
+    assert "уже в работе у" in html
+    assert "Лариса" in html
+    assert "Клиенту из первого письма не пишите" in html
     assert reply.message()["In-Reply-To"] == lead_sales_notice_id(lead.pk)
     assert lead_sales_notice_id(lead.pk) in reply.message()["References"]
 
@@ -426,7 +547,7 @@ def test_taking_a_free_lead_replies_in_the_sales_thread(
 
 @pytest.mark.django_db
 def test_view_only_staff_cannot_take_a_lead_from_the_sales_link() -> None:
-    """A staff user who can only view leads cannot claim one from the letter."""
+    """A staff user who can only view leads cannot open or claim one from the letter."""
     from django.contrib.auth.models import Permission
     from django.urls import reverse
 
@@ -438,15 +559,32 @@ def test_view_only_staff_cannot_take_a_lead_from_the_sales_link() -> None:
         is_superuser=False,
     )
     viewer.user_permissions.add(Permission.objects.get(codename="view_lead"))
+    owner = User.objects.create_user(
+        username="lead-owner-for-viewer",
+        email="lead-owner-for-viewer@example.com",
+        password="password12",
+        is_staff=True,
+    )
     lead = Lead.objects.create(
         name="Только просмотр",
         email="view-only-lead@example.com",
         message="Заявка без права изменить.",
         status=Lead.LeadStatus.NEW,
     )
+    url = reverse("admin:leads_lead_assign_me", args=[lead.pk])
+    signed_url = f"{url}?t={build_lead_take_token(lead.pk)}"
     client = Client()
     client.force_login(viewer)
-    response = client.post(reverse("admin:leads_lead_assign_me", args=[lead.pk]))
+
+    assert client.get(url).status_code == 403
+    assert client.get(signed_url).status_code == 403
+    response = client.post(url)
     assert response.status_code == 403
     lead.refresh_from_db()
     assert lead.assignee_id is None
+
+    lead.assignee = owner
+    lead.status = Lead.LeadStatus.IN_PROGRESS
+    lead.save(update_fields=["assignee", "status"])
+    assert client.get(url).status_code == 403
+    assert client.get(signed_url).status_code == 403
