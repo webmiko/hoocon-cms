@@ -687,6 +687,25 @@ def test_seed_wiki_admin_section_is_called_leads() -> None:
 
 
 @pytest.mark.django_db
+def test_seed_wiki_lead_taken_mail_in_guide_and_changelog() -> None:
+    """Руководство и журнал объясняют второе письмо noreply после «Взять»."""
+    from io import StringIO
+
+    from django.core.management import call_command
+
+    call_command("seed_wiki", stdout=StringIO())
+    guide = WikiDocument.objects.get(slug="admin-3-0-manager-guide")
+    main, changelog = guide.body.split('id="changelog"', 1)
+    assert "Если заявка пришла письмом на sales" in main
+    assert "второе письмо от noreply" in main
+    assert 'id="changelog-lead-taken-mail"' in changelog
+    assert changelog.index("changelog-lead-taken-mail") < changelog.index("changelog-leads-to-zayavki-done")
+    taken_row = changelog.split('id="changelog-lead-taken-mail"', 1)[1].split("</tr>", 1)[0]
+    assert "уже в работе" in taken_row
+    assert "noreply" in taken_row
+
+
+@pytest.mark.django_db
 def test_seed_wiki_stock_movement_cards_on_sku_page() -> None:
     """Журнал и раздел каталога описывают карточки движения остатков на «Артикулах»."""
     from io import StringIO
