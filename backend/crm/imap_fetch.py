@@ -61,6 +61,7 @@ logger = setup_logger("hoocon.crm")
 
 # «Re: Заявка #123», «lead 45», «заявку №12» → lead pk.
 _LEAD_REF_RE = re.compile(r"(?:заявк\w*|lead)\s*[#№]?\s*(\d+)", re.IGNORECASE)
+_LEAD_NOTICE_MSGID_RE = re.compile(r"^<lead-\d+-(?:new|taken)@[^>]+>$", re.IGNORECASE)
 
 _ATTACHMENT_MAX_BYTES = 25 * 1024 * 1024
 _ATTACHMENT_MAX_COUNT = 20
@@ -323,6 +324,40 @@ def _header_addresses(parsed: Message, header: str) -> list[str]:
         if normalized and normalized not in found:
             found.append(normalized)
     return found
+
+
+def _system_notice_address() -> str:
+    """Normalized address of DEFAULT_FROM_EMAIL (noreply mailbox for system notices)."""
+    from crm.services import normalize_client_email
+
+    raw = getattr(settings, "DEFAULT_FROM_EMAIL", "") or ""
+    return normalize_client_email(parseaddr(raw)[1] or raw)
+
+
+def _is_system_notice(parsed: Message, sender: str, staff: set[str]) -> bool:
+    """True for a system notice or internal staff reply in a notice thread.
+
+    Matches ``DEFAULT_FROM_EMAIL`` (normally ``noreply@``). When that address
+    also belongs to ``staff`` (for example ``DEFAULT_FROM_EMAIL == sales@``),
+    an outbound copy addressed to an external customer (``To`` / ``Cc``) or
+    continuing a stored CRM thread still enters CRM via ``_store_our_copy``.
+    A staff reply to ``<lead-N-new@…>`` / ``<lead-N-taken@…>`` with no
+    external recipient is skipped as well, so replying in the sales thread
+    does not create an orphan ``EmailMessage`` addressed to ``noreply@``.
+    """
+    notice = _system_notice_address()
+    internal = staff | ({notice} if notice else set())
+    recipients = _header_addresses(parsed, "To") + _header_addresses(parsed, "Cc")
+    has_external = bool(_counterparty(recipients, internal))
+    if sender and notice and sender == notice:
+        if sender not in staff:
+            return True
+        if has_external:
+            return False
+        return _parent_message(_references(parsed)) is None
+    if sender in staff and not has_external:
+        return any(_LEAD_NOTICE_MSGID_RE.match(ref) for ref in _references(parsed))
+    return False
 
 
 def _known_staff_addresses(box: _Mailbox) -> set[str]:
@@ -691,7 +726,7 @@ def _store_our_copy(
     message_id: str | None,
 ) -> None:
     """Manager's own letter: outbound to the client, never a new lead."""
-    to_addresses = _header_addresses(parsed, "To")
+    to_addresses = _header_addresses(parsed, "To") + _header_addresses(parsed, "Cc")
     client, lead = _our_reply_target(
         sender=sender,
         box=box,
@@ -765,7 +800,7 @@ def _store_customer_mail(
 
 
 def _store_raw(raw: bytes, uid: int, box: _Mailbox, staff: set[str]) -> str:
-    """Store one already-fetched message; 'created' | 'duplicate'."""
+    """Store one already-fetched message; 'created' | 'duplicate' | 'skipped'."""
     parsed = email.message_from_bytes(raw)
     message_id = normalize_message_id(parsed.get("Message-ID"))
     if message_id and EmailMessage.objects.filter(message_id=message_id).exists():
@@ -775,6 +810,8 @@ def _store_raw(raw: bytes, uid: int, box: _Mailbox, staff: set[str]) -> str:
     subject = _decode_header_value(str(parsed.get("Subject") or ""))[:300]
     body = _extract_body(parsed)
     references = _references(parsed)
+    if _is_system_notice(parsed, sender, staff):
+        return "skipped"
     if sender in staff:
         _store_our_copy(
             parsed=parsed,
@@ -970,6 +1007,10 @@ def _fetch_box(box: _Mailbox, limit: int, report: dict[str, int]) -> None:
                 report["errors"] += 1
                 skipped.add(uid)
                 continue
+            if _is_system_notice(parsed, sender, staff):
+                logger.info("imap_fetch_skip_system_notice box=%s uid=%s", box.key, uid)
+                skipped.add(uid)
+                continue
             incoming.append(
                 _Incoming(
                     uid=uid,
@@ -1008,7 +1049,10 @@ def _fetch_box(box: _Mailbox, limit: int, report: dict[str, int]) -> None:
                 report["errors"] += 1
                 handled.add(uid)
             else:
-                report["created" if result == "created" else "duplicates"] += 1
+                if result == "created":
+                    report["created"] += 1
+                elif result == "duplicate":
+                    report["duplicates"] += 1
                 handled.add(uid)
 
         seen = sorted({*skipped, *(uid for uid, _raw in customers), *(uid for uid, _raw in ours)})
