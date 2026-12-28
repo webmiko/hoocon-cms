@@ -130,18 +130,20 @@ class StaffUserChangeForm(UserChangeForm):
     def __init__(self, *args: object, **kwargs: object) -> None:
         """Russian labels for email / first_name; Unfold widgets; email required."""
         super().__init__(*args, **kwargs)
-        self.fields["email"].required = True
-        self.fields["email"].label = "Логин (эл. почта)"
-        self.fields["email"].widget = UnfoldAdminEmailInputWidget()
-        self.fields[
-            "email"
-        ].help_text = (
-            "Совпадает с логином. Вход в админку — одноразовый код на эту почту; сюда же уходят письма о заявках."
-        )
-        self.fields["first_name"].required = True
-        self.fields["first_name"].label = "Имя для отображения"
-        self.fields["first_name"].widget = UnfoldAdminTextInputWidget()
-        self.fields["first_name"].help_text = "Подпись менеджера в письмах о назначенных заявках."
+        if "email" in self.fields:
+            email_field = self.fields["email"]
+            email_field.required = True
+            email_field.label = "Логин (эл. почта)"
+            email_field.widget = UnfoldAdminEmailInputWidget()
+            email_field.help_text = (
+                "Совпадает с логином. Вход в админку — одноразовый код на эту почту; сюда же уходят письма о заявках."
+            )
+        if "first_name" in self.fields:
+            first_name_field = self.fields["first_name"]
+            first_name_field.required = True
+            first_name_field.label = "Имя для отображения"
+            first_name_field.widget = UnfoldAdminTextInputWidget()
+            first_name_field.help_text = "Подпись менеджера в письмах о назначенных заявках."
         if "username" in self.fields:
             self.fields["username"].help_text = "Служебное поле: при сохранении подставляется из почты."
         if "password" in self.fields and admin_email_otp_enabled():
@@ -268,14 +270,15 @@ class StaffVpbxProfileForm(forms.ModelForm):
     def __init__(self, *args: Any, **kwargs: Any) -> None:
         """Show whether a token is stored, never the token itself."""
         super().__init__(*args, **kwargs)
-        field = self.fields["uis_webrtc_token"]
-        state = "сохранён" if self.instance.pk and self.instance.uis_webrtc_token else "не задан"
-        field.help_text = f"Токен WebRTC из кабинета UIS. Сейчас: {state}. Пустое поле оставляет сохранённый."
-        field.widget = WebRtcTokenInput(
-            render_value=False,
-            attrs={"autocomplete": "new-password"},
-            clear_name=self.add_prefix("clear_uis_webrtc_token"),
-        )
+        field = self.fields.get("uis_webrtc_token")
+        if field is not None:
+            state = "сохранён" if self.instance.pk and self.instance.uis_webrtc_token else "не задан"
+            field.help_text = f"Токен WebRTC из кабинета UIS. Сейчас: {state}. Пустое поле оставляет сохранённый."
+            field.widget = WebRtcTokenInput(
+                render_value=False,
+                attrs={"autocomplete": "new-password"},
+                clear_name=self.add_prefix("clear_uis_webrtc_token"),
+            )
 
     def clean_uis_employee_id(self) -> str:
         """One UIS employee id belongs to one staff profile; blanks may repeat."""
@@ -304,7 +307,7 @@ class StaffVpbxProfileForm(forms.ModelForm):
     def clean(self) -> dict[str, Any]:
         """Apply the «delete token» checkbox; refuse a contradictory submit."""
         cleaned = super().clean() or {}
-        if cleaned.get("clear_uis_webrtc_token"):
+        if "uis_webrtc_token" in self.fields and cleaned.get("clear_uis_webrtc_token"):
             typed = (self.data.get(self.add_prefix("uis_webrtc_token")) or "").strip()
             if typed:
                 raise ValidationError(

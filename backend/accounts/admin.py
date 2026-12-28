@@ -5,13 +5,16 @@ Superuser break-glass: generate one-time recovery codes (shown once).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Protocol, cast
 
 from django.contrib import admin, messages
+from django.contrib.admin.exceptions import NotRegistered
+from django.contrib.admin.sites import AdminSite
 from django.contrib.auth.admin import GroupAdmin as BaseGroupAdmin
 from django.contrib.auth.admin import UserAdmin as BaseUserAdmin
 from django.contrib.auth.models import Group, User
 from django.core.exceptions import PermissionDenied
+from django.db import models
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
 from django.shortcuts import get_object_or_404, render
 from django.urls import path, reverse
@@ -72,7 +75,59 @@ class StaffVkProfileInline(StackedInline):
     verbose_name_plural = "VK сотрудника"
 
 
-class StaffMailboxInline(LabeledToggleMixin, StackedInline):
+class _InlineAdminFieldsProtocol(Protocol):
+    """Structural typing for the InlineModelAdmin surface used by the secret-hiding mixin."""
+
+    admin_site: AdminSite
+    parent_model: type[models.Model]
+    model: type[models.Model]
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool: ...
+
+    def has_add_permission(self, request: HttpRequest, obj: Any = None) -> bool: ...
+
+    def get_fields(self, request: HttpRequest, obj: Any = None) -> tuple[str, ...] | list[str]: ...
+
+
+class _HideSecretWhenReadonlyInlineMixin:
+    """Hide write-only secret inputs whenever Django would render the inline readonly."""
+
+    secret_field_name: str = ""
+
+    def _inline_admin(self) -> _InlineAdminFieldsProtocol:
+        return cast(_InlineAdminFieldsProtocol, self)
+
+    def _can_edit_parent(self, request: HttpRequest, obj: Any) -> bool:
+        """Whether the parent object form accepts edits on this request."""
+        inline = self._inline_admin()
+        try:
+            parent_admin = inline.admin_site.get_model_admin(inline.parent_model)
+        except NotRegistered:
+            return False
+        if obj is not None:
+            return bool(parent_admin.has_change_permission(request, obj))
+        return bool(parent_admin.has_add_permission(request))
+
+    def _secret_is_editable(self, request: HttpRequest, obj: Any) -> bool:
+        """Whether the secret input is part of a form that can actually save it."""
+        inline = self._inline_admin()
+        if not self._can_edit_parent(request, obj):
+            return False
+        if inline.has_change_permission(request, obj):
+            return True
+        if not inline.has_add_permission(request, obj):
+            return False
+        return obj is None or not inline.model._default_manager.filter(user=obj).exists()
+
+    def get_fields(self, request: HttpRequest, obj: Any = None) -> tuple[str, ...] | list[str]:
+        """Remove the secret from readonly field lists without hiding non-secret bindings."""
+        fields = cast(_InlineAdminFieldsProtocol, super()).get_fields(request, obj)
+        if self.secret_field_name and not self._secret_is_editable(request, obj):
+            return tuple(name for name in fields if name != self.secret_field_name)
+        return fields
+
+
+class StaffMailboxInline(_HideSecretWhenReadonlyInlineMixin, LabeledToggleMixin, StackedInline):
     """Personal IMAP mailbox: CRM-mail fetch source for this manager."""
 
     model = StaffMailbox
@@ -96,11 +151,12 @@ class StaffMailboxInline(LabeledToggleMixin, StackedInline):
         "last_error",
     )
     readonly_fields = ("last_uid", "last_run_at", "last_error")
+    secret_field_name = "imap_password"
     verbose_name = "Почта (IMAP/SMTP)"
     verbose_name_plural = "Почта менеджера (IMAP/SMTP)"
 
 
-class StaffVpbxProfileInline(StackedInline):
+class StaffVpbxProfileInline(_HideSecretWhenReadonlyInlineMixin, StackedInline):
     """Telephony binding: extension, UIS employee id, browser-phone token."""
 
     model = StaffVpbxProfile
@@ -109,6 +165,7 @@ class StaffVpbxProfileInline(StackedInline):
     extra = 1
     max_num = 1
     fields = ("extension", "uis_employee_id", "is_enabled", "uis_webrtc_token")
+    secret_field_name = "uis_webrtc_token"
     verbose_name = "Телефония сотрудника"
     verbose_name_plural = "Телефония сотрудника"
 
@@ -271,6 +328,17 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             fieldsets = tuple(fs for fs in fieldsets if fs[0] != "Аварийный вход")
         if not admin_passkey_enabled():
             fieldsets = tuple(fs for fs in fieldsets if fs[0] != "Ключи доступа")
+        if obj is not None and not self.has_change_permission(request, obj):
+            fieldsets = tuple(
+                (
+                    title,
+                    {
+                        **options,
+                        "fields": tuple(field for field in options.get("fields", ()) if field != "password"),
+                    },
+                )
+                for title, options in fieldsets
+            )
         return fieldsets
 
     def get_readonly_fields(self, request: HttpRequest, obj: User | None = None) -> tuple:
