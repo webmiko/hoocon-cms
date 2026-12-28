@@ -1,0 +1,279 @@
+{% extends "admin/base_site.html" %}
+{% load i18n unfold %}
+
+{% block content %}
+<section id="manager-handover-page">
+<nav class="hoocon-admin-breadcrumbs" aria-label="Навигация">
+  <a href="{% url 'admin:index' %}">Начало</a>
+  <span aria-hidden="true">›</span>
+  <a href="{{ changelist_url }}">Клиенты</a>
+  <span aria-hidden="true">›</span>
+  <span>Передать дела</span>
+</nav>
+
+<div class="mb-6 max-w-3xl">
+  <h1 class="font-semibold text-font-important-light text-xl dark:text-font-important-dark">
+    {{ title }}
+  </h1>
+  <p class="mt-2 text-sm text-font-subtle-light dark:text-font-subtle-dark">
+    Передаёт активную базу выбранного сотрудника другому активному менеджеру в одной операции:
+    компании, контакты, открытые заявки, незакрытые плановые звонки, открытые чаты и закрепления маршрутизации.
+    Исторические записи (закрытые заявки, авторы КП, писем, звонков и событий) остаются за прежним сотрудником.
+  </p>
+  <p class="mt-2 text-sm">
+    <a href="{{ audit_url }}" class="font-medium text-primary-600 underline-offset-2 hover:underline dark:text-primary-400">
+      Открыть журнал передач дел
+    </a>
+  </p>
+</div>
+
+{% if completed_handover %}
+<div class="mb-8 max-w-3xl rounded-default border border-base-200 bg-base-50 p-5 dark:border-base-700 dark:bg-base-800/40">
+  <h2 class="font-semibold text-base text-font-important-light dark:text-font-important-dark">
+    Передача №{{ completed_handover.pk }} выполнена
+  </h2>
+  <p class="mt-2 text-sm text-font-default-light dark:text-font-default-dark">
+    Передано: <strong>{{ completed_summary }}</strong>.
+    {% if completed_handover.deactivated_source %}
+      Учётная запись сотрудника отключена, мобильные токены, устройства, сессии и личные уведомления сброшены.
+    {% endif %}
+  </p>
+
+  {% if checklist %}
+  <h3 class="mt-5 font-semibold text-sm text-font-important-light dark:text-font-important-dark">
+    Чек-лист внешних систем
+  </h3>
+  <ul class="mt-2 space-y-3 text-sm text-font-default-light dark:text-font-default-dark">
+    {% for item in checklist %}
+    <li class="rounded-default border border-base-200 bg-white p-3 dark:border-base-700 dark:bg-base-900">
+      <div class="font-medium">{{ item.title }}</div>
+      <div class="mt-1 text-font-subtle-light dark:text-font-subtle-dark">{{ item.detail }}</div>
+    </li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+</div>
+{% endif %}
+
+{% if error_message %}
+<div class="mb-6 max-w-3xl rounded-default border border-red-300 bg-red-50 p-4 text-sm text-red-800 dark:border-red-800 dark:bg-red-950/40 dark:text-red-200">
+  {{ error_message }}
+</div>
+{% endif %}
+
+<form method="get" action="{{ handover_url }}" class="mb-8 max-w-3xl rounded-default border border-base-200 p-5 dark:border-base-700">
+  <h2 class="font-semibold text-base text-font-important-light dark:text-font-important-dark">
+    Шаг 1. Выберите сотрудника и режим передачи
+  </h2>
+
+  <div class="mt-4 grid gap-4 md:grid-cols-2">
+    <div>
+      <label for="id_source" class="block text-sm font-medium mb-1">От кого передать дела</label>
+      <select
+        id="id_source"
+        name="source"
+        required
+        class="w-full rounded-default border border-base-300 bg-white px-3 py-2 text-sm dark:border-base-700 dark:bg-base-900"
+      >
+        <option value="">— Выберите сотрудника —</option>
+        {% for cand in source_candidates %}
+        <option value="{{ cand.user.pk }}" {% if source and source.pk == cand.user.pk %}selected{% endif %}>
+          {{ cand.display_name }}{% if not cand.is_active %} (отключён){% endif %} — {{ cand.total }} дел
+        </option>
+        {% endfor %}
+      </select>
+    </div>
+
+    <div>
+      <label for="id_mode" class="block text-sm font-medium mb-1">Объём передачи</label>
+      <select
+        id="id_mode"
+        name="mode"
+        class="w-full rounded-default border border-base-300 bg-white px-3 py-2 text-sm dark:border-base-700 dark:bg-base-900"
+      >
+        <option value="{{ mode_full }}" {% if mode == mode_full %}selected{% endif %}>
+          Все дела сотрудника
+        </option>
+        <option value="{{ mode_partial }}" {% if mode == mode_partial %}selected{% endif %}>
+          Выбранные компании (частичная передача)
+        </option>
+      </select>
+    </div>
+  </div>
+
+  <div class="mt-4 flex flex-wrap gap-3">
+    {% component "unfold/components/button.html" with submit=1 variant="secondary" %}
+      Показать предпросмотр
+    {% endcomponent %}
+  </div>
+</form>
+
+{% if source %}
+<form method="post" action="{{ handover_url }}" class="max-w-3xl rounded-default border border-base-200 p-5 dark:border-base-700">
+  {% csrf_token %}
+  <input type="hidden" name="source" value="{{ source.pk }}">
+  <input type="hidden" name="mode" value="{{ mode }}">
+
+  <h2 class="font-semibold text-base text-font-important-light dark:text-font-important-dark">
+    Шаг 2. Подтвердите передачу от «{{ source_label }}»
+  </h2>
+
+  <div class="mt-4">
+    <label for="id_target" class="block text-sm font-medium mb-1">Кому передать дела</label>
+    <select
+      id="id_target"
+      name="target"
+      required
+      class="w-full rounded-default border border-base-300 bg-white px-3 py-2 text-sm dark:border-base-700 dark:bg-base-900"
+    >
+      <option value="">— Выберите активного менеджера —</option>
+      {% for opt in target_options %}
+      <option value="{{ opt.id }}" {% if target_id == opt.id %}selected{% endif %}>
+        {{ opt.label }}{% if opt.email %} ({{ opt.email }}){% endif %}
+      </option>
+      {% endfor %}
+    </select>
+  </div>
+
+  {% if mode == mode_partial %}
+  <div class="mt-5">
+    <h3 class="font-medium text-sm mb-2">Компании сотрудника ({{ source_companies|length }})</h3>
+    {% if source_companies %}
+    <div class="max-h-72 overflow-y-auto rounded-default border border-base-200 dark:border-base-700">
+      <table class="w-full text-sm">
+        <thead>
+          <tr class="border-b border-base-200 bg-base-50 text-left dark:border-base-700 dark:bg-base-800/50">
+            <th class="p-2 w-10">Выбор</th>
+            <th class="p-2">Компания</th>
+            <th class="p-2">Контактов</th>
+            <th class="p-2">Открытых заявок</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for comp in source_companies %}
+          <tr class="border-b border-base-100 dark:border-base-800">
+            <td class="p-2">
+              <input
+                type="checkbox"
+                name="company_ids"
+                value="{{ comp.pk }}"
+                {% if comp.pk in selected_company_ids %}checked{% endif %}
+              >
+            </td>
+            <td class="p-2">{{ comp.name }}</td>
+            <td class="p-2">{{ comp.source_clients_count }}</td>
+            <td class="p-2">{{ comp.source_open_leads_count }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-sm text-font-subtle-light dark:text-font-subtle-dark">
+      У сотрудника нет закреплённых компаний.
+    </p>
+    {% endif %}
+
+    <label class="mt-3 flex items-center gap-2 text-sm">
+      <input
+        type="checkbox"
+        name="include_orphan_clients"
+        value="1"
+        {% if include_orphan_clients %}checked{% endif %}
+      >
+      <span>Также передать контакты сотрудника без карточки компании</span>
+    </label>
+
+    <div class="mt-3">
+      <button
+        type="submit"
+        formmethod="get"
+        formaction="{{ handover_url }}"
+        class="rounded-default border border-base-300 px-3 py-1.5 text-sm font-medium hover:bg-base-50 dark:border-base-700 dark:hover:bg-base-800"
+      >
+        Пересчитать предпросмотр
+      </button>
+    </div>
+  </div>
+  {% endif %}
+
+  {% if preview %}
+  <div class="mt-5 rounded-default border border-base-200 bg-base-50 p-4 dark:border-base-700 dark:bg-base-800/40">
+    <h3 class="font-semibold text-sm mb-2">Предпросмотр переноса</h3>
+    <ul class="grid grid-cols-2 gap-2 text-sm md:grid-cols-3">
+      <li>Компании: <strong>{{ preview.counts.companies }}</strong></li>
+      <li>Контакты: <strong>{{ preview.counts.clients }}</strong></li>
+      <li>Открытые заявки: <strong>{{ preview.counts.leads }}</strong></li>
+      <li>Плановые звонки: <strong>{{ preview.counts.planned_touches }}</strong></li>
+      <li>Открытые чаты: <strong>{{ preview.counts.conversations }}</strong></li>
+      <li>Закрепления: <strong>{{ preview.counts.company_rules }}</strong></li>
+    </ul>
+
+    {% if preview.exclusive_templates or preview.active_mailbox or preview.has_vpbx or preview.is_aterna_assignee %}
+    <div class="mt-4 space-y-2 border-t border-base-200 pt-3 text-sm dark:border-base-700">
+      <div class="font-medium">Обратите внимание перед увольнением:</div>
+      {% if preview.active_mailbox %}
+      <p>
+        Личный почтовый ящик <strong>{{ preview.active_mailbox }}</strong> останется включённым для сбора ответов клиентов —
+        смени́те пароль в Яндекс 360 и обновите пароль приложения в карточке пользователя.
+      </p>
+      {% endif %}
+      {% if preview.has_vpbx %}
+      <p>
+        Привязана телефония АТС{% if preview.vpbx_extension %} (добавочный {{ preview.vpbx_extension }}){% endif %} —
+        при отключении учётной записи профиль АТС выключится, добавочный также стоит переназначить в кабинете UIS.
+      </p>
+      {% endif %}
+      {% if preview.exclusive_templates %}
+      <p>
+        Личные шаблоны писем (видны только этому сотруднику): <strong>{{ preview.exclusive_templates|join:", " }}</strong> —
+        передайте доступ коллегам в «Шаблонах писем».
+      </p>
+      {% endif %}
+      {% if preview.is_aterna_assignee %}
+      <p>
+        Адрес этого сотрудника прописан в спецправиле маршрутизации «ООО Атерна» — потребуется обновление настройки при релизе.
+      </p>
+      {% endif %}
+    </div>
+    {% endif %}
+  </div>
+  {% endif %}
+
+  <div class="mt-5">
+    <label for="id_note" class="block text-sm font-medium mb-1">Комментарий для журнала и уведомления</label>
+    <input
+      id="id_note"
+      type="text"
+      name="note"
+      maxlength="300"
+      value="{{ note }}"
+      placeholder="Например: увольнение, отпуск или перераспределение базы"
+      class="w-full rounded-default border border-base-300 bg-white px-3 py-2 text-sm dark:border-base-700 dark:bg-base-900"
+    >
+  </div>
+
+  {% if can_deactivate_source %}
+  <div class="mt-4 rounded-default border border-amber-300 bg-amber-50 p-3 dark:border-amber-800 dark:bg-amber-950/30">
+    <label class="flex items-start gap-2 text-sm">
+      <input type="checkbox" name="deactivate_source" value="1" class="mt-0.5">
+      <span>
+        <strong>Отключить учётную запись сотрудника после передачи</strong>
+        (снимет флаг «Активен», отзовёт сессии, токены, push-подписки и отключит личные уведомления; почта IMAP продолжит принимать ответы клиентов).
+      </span>
+    </label>
+  </div>
+  {% endif %}
+
+  <div class="mt-6 flex flex-wrap gap-3">
+    {% component "unfold/components/button.html" with submit=1 variant="primary" %}
+      Передать дела
+    {% endcomponent %}
+    {% component "unfold/components/button.html" with href=changelist_url variant="secondary" %}
+      Отмена
+    {% endcomponent %}
+  </div>
+</form>
+{% endif %}
+</section>
+{% endblock %}

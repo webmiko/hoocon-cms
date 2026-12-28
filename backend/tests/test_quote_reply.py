@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
 
@@ -276,7 +277,10 @@ def test_accept_survives_a_missing_manager_and_a_dead_mail_queue() -> None:
         valid_until=timezone.localdate(),
     )
     api = APIClient()
-    with patch("crm.tasks.send_quote_reply_mail.delay") as queued:
+    with (
+        override_settings(LEAD_NOTIFY_EMAIL=""),
+        patch("crm.tasks.send_quote_reply_mail.delay") as queued,
+    ):
         quiet = api.post(
             "/api/quotes/reply/",
             {"token": sign_quote_token(quiet_quote.pk), "action": "accept"},

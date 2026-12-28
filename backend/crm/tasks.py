@@ -113,7 +113,10 @@ def _smtp_connection_for(msg: EmailMessage) -> Any | None:
     (общий env) backend.
     """
     mailbox = cast(Any, msg.mailbox)
-    if mailbox is None:
+    if mailbox is None or not getattr(mailbox, "is_enabled", False):
+        return None
+    owner = getattr(mailbox, "user", None)
+    if owner is None or not getattr(owner, "is_active", False) or not getattr(owner, "is_staff", False):
         return None
     host = (mailbox.smtp_host or "").strip()
     username = (mailbox.imap_user or "").strip()
@@ -163,6 +166,17 @@ def _bcc_manager_for_client_thread(msg: EmailMessage, reply_to: str, sender: str
     """Whether to BCC the manager mailbox for a client-bound outbound row."""
     from crm.quote_docs import QUOTE_ISSUED_SUBJECT_MARKER
 
+    mailbox = cast(Any, msg.mailbox)
+    if mailbox is not None:
+        owner = getattr(mailbox, "user", None)
+        if owner is None or not getattr(owner, "is_active", False) or not getattr(owner, "is_staff", False):
+            return False
+    created_by = cast(Any, msg.created_by)
+    if created_by is not None and (
+        not getattr(created_by, "is_active", False) or not getattr(created_by, "is_staff", False)
+    ):
+        return False
+
     to_addr = (msg.to_email or "").strip().casefold()
     manager = reply_to.casefold()
     if not manager or manager == to_addr:
@@ -190,7 +204,7 @@ def send_crm_email(self: object, email_id: int) -> None:
         Logs only email_id and status — never full recipient PII.
     """
     try:
-        msg = EmailMessage.objects.select_related("client", "mailbox").get(pk=email_id)
+        msg = EmailMessage.objects.select_related("client", "mailbox", "mailbox__user", "created_by").get(pk=email_id)
     except EmailMessage.DoesNotExist:
         logger.warning("crm_email_missing id=%s", email_id)
         return
@@ -210,11 +224,19 @@ def send_crm_email(self: object, email_id: int) -> None:
         reply_to = (msg.reply_to_email or "").strip()
         connection = _smtp_connection_for(msg)
         # Личный ящик → From = адрес этого ящика (SMTP-сервер иначе
-        # отклонит несовпадающий From); иначе — что записано при создании.
+        # отклонит несовпадающий From); если личный SMTP недоступен
+        # (ящик или учётка отключены) — возвращаемся на DEFAULT_FROM_EMAIL.
         mailbox = cast(Any, msg.mailbox)
-        sender = (
-            (mailbox.imap_user or "").strip() if mailbox is not None and connection is not None else ""
-        ) or msg.from_email
+        if mailbox is not None and connection is not None:
+            sender = (mailbox.imap_user or "").strip() or msg.from_email
+        elif (
+            mailbox is not None
+            and (mailbox.imap_user or "").strip()
+            and (msg.from_email or "").strip().casefold() == (mailbox.imap_user or "").strip().casefold()
+        ):
+            sender = getattr(settings, "DEFAULT_FROM_EMAIL", "") or msg.from_email
+        else:
+            sender = msg.from_email
         if sender != msg.from_email:
             msg.from_email = sender
             EmailMessage.objects.filter(pk=msg.pk).update(from_email=sender)
@@ -427,3 +449,110 @@ def backfill_company_refs() -> str:
             linked += 1
     logger.info("crm_company_refs_backfill debt=%d linked=%d", len(debt), linked)
     return f"debt={len(debt)} linked={linked}"
+
+
+_HANDOVER_COUNT_LABELS: tuple[tuple[str, str], ...] = (
+    ("companies", "компании"),
+    ("clients", "контакты"),
+    ("leads", "открытые заявки"),
+    ("planned_touches", "плановые звонки"),
+    ("conversations", "открытые чаты"),
+    ("company_rules", "закрепления компаний"),
+)
+
+
+@shared_task(
+    name="crm.notify_manager_handover",
+    bind=True,
+    max_retries=3,
+    default_retry_delay=60,
+    acks_late=True,
+    reject_on_worker_lost=True,
+)
+def notify_manager_handover(self: object, handover_id: int) -> str:
+    """Send one PII-free summary notification to the receiving manager.
+
+    Delivers via Email, Telegram, and MAX (when configured on the target user).
+    Never includes client names, emails, phones, or company names.
+    """
+    from accounts.max_alerts import send_max_to_users
+    from accounts.telegram_alerts import format_staff_telegram_message, send_telegram_to_users
+    from crm.mail_links import staff_reply_to_email
+    from crm.models import ManagerHandover
+    from leads.services import manager_display_name
+
+    try:
+        handover = ManagerHandover.objects.select_related("source_user", "target_user", "actor").get(pk=handover_id)
+    except ManagerHandover.DoesNotExist:
+        logger.warning("handover_notify_missing id=%s", handover_id)
+        return "missing"
+
+    target: Any = handover.target_user
+    if target is None or not getattr(target, "is_active", False) or not getattr(target, "is_staff", False):
+        return "inactive-target"
+
+    source: Any = handover.source_user
+    source_name = (
+        (manager_display_name(source) or getattr(source, "email", "") or getattr(source, "username", ""))
+        if source is not None
+        else "сотрудника"
+    )
+    raw_counts = handover.counts if isinstance(handover.counts, dict) else {}
+    summary_parts = [
+        f"{label}: {int(raw_counts[key])}" for key, label in _HANDOVER_COUNT_LABELS if raw_counts.get(key)
+    ]
+    summary_line = ", ".join(summary_parts) if summary_parts else "без переноса активных записей"
+
+    site_url = getattr(settings, "SITE_URL", "").rstrip("/") or "https://hoocon.ru"
+    companies_path = f"/admin/crm/company/?manager={target.pk}"
+    workspace_path = "/admin/workspace/"
+
+    lines = [
+        f"Вам переданы дела в CRM от {source_name}.",
+        f"Состав передачи: {summary_line}.",
+    ]
+    if handover.note:
+        lines.append(f"Комментарий: {handover.note}")
+    lines.append(f"Мои компании: {site_url}{companies_path}")
+    lines.append(f"Мой день: {site_url}{workspace_path}")
+    plain_body = "\n".join(lines)
+
+    sent_channels = 0
+    recipient_email = staff_reply_to_email(target)
+    if recipient_email:
+        try:
+            send_mail(
+                subject="Передача дел в CRM",
+                message=plain_body,
+                from_email=getattr(settings, "DEFAULT_FROM_EMAIL", "") or None,
+                recipient_list=[recipient_email],
+                fail_silently=False,
+            )
+            sent_channels += 1
+        except Exception as exc:
+            logger.exception("handover_notify_email_failed id=%s type=%s", handover.pk, type(exc).__name__)
+            if self.request.retries < self.max_retries:  # type: ignore[attr-defined]
+                raise self.retry(exc=exc)  # type: ignore[attr-defined]
+
+    short_lines = [f"Вам переданы дела от {source_name}.", f"Передано: {summary_line}."]
+    if handover.note:
+        short_lines.append(f"Комментарий: {handover.note}")
+    short_body = "\n".join(short_lines)
+
+    try:
+        tg_text = format_staff_telegram_message(
+            title="Передача дел в CRM",
+            body=short_body,
+            url=companies_path,
+        )
+        sent_channels += send_telegram_to_users([target], tg_text)
+    except Exception as exc:
+        logger.exception("handover_notify_tg_failed id=%s type=%s", handover.pk, type(exc).__name__)
+
+    try:
+        max_text = f"Передача дел в CRM\n\n{short_body}\n{site_url}{companies_path}"
+        sent_channels += send_max_to_users([target], max_text)
+    except Exception as exc:
+        logger.exception("handover_notify_max_failed id=%s type=%s", handover.pk, type(exc).__name__)
+
+    return f"sent={sent_channels}"

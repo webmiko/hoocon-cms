@@ -92,10 +92,10 @@ def render_quote_issued_email(
     author: AbstractBaseUser | None = None,
 ) -> tuple[str, str, str]:
     """Subject, plain text, and HTML bodies for the issued-quote client email."""
-    from crm.quote_reply import quote_reply_urls
+    from crm.quote_reply import quote_reply_urls, resolve_active_quote_manager
 
     client = cast(Client, quote.client)
-    manager = author or quote.created_by or client.assignee
+    manager = resolve_active_quote_manager(quote, author=author)
     accept_url, revise_url = quote_reply_urls(quote.pk)
     site_url = getattr(settings, "SITE_URL", "").rstrip("/") or "https://hoocon.ru"
     valid_until_label = quote.valid_until.strftime("%d.%m.%Y") if quote.valid_until else ""
@@ -125,6 +125,7 @@ def notify_quote_issued(
 ) -> EmailMessage:
     """Queue the «КП выдано» email to the client with the PDF attached."""
     from crm.manager_signatures import manager_public_contact
+    from crm.quote_reply import resolve_active_quote_manager
     from crm.services import create_outbound_email
 
     client = cast(Client, quote.client)
@@ -134,7 +135,7 @@ def notify_quote_issued(
         with document.file.open("rb") as fh:
             pdf_bytes = fh.read()
         attachments = [(document.title or f"{quote.number}.pdf", "application/pdf", pdf_bytes)]
-    manager = author or quote.created_by or client.assignee
+    manager = resolve_active_quote_manager(quote, author=author)
     contact = manager_public_contact(manager)
     subject, _text_body, html_body = render_quote_issued_email(quote, author=author)
     return create_outbound_email(

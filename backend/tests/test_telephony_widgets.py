@@ -239,8 +239,8 @@ def test_novosystem_webhook_keeps_manager_time_and_finished_state(client: Any, d
     from leads.models import Lead
 
     _enable_uis()
-    owner = django_user_model.objects.create_user(username="uis-owner", email="owner@example.com")
-    other = django_user_model.objects.create_user(username="uis-other", email="other@example.com")
+    owner = django_user_model.objects.create_user(username="uis-owner", email="owner@example.com", is_staff=True)
+    other = django_user_model.objects.create_user(username="uis-other", email="other@example.com", is_staff=True)
     StaffVpbxProfile.objects.create(user=owner, extension="300", uis_employee_id="77")
     StaffVpbxProfile.objects.create(user=other, extension="101", uis_employee_id="88")
     crm_client = Client.objects.create(email="buyer@example.com", name="Buyer", phone="79161112233")
@@ -676,7 +676,7 @@ def test_novosystem_event_updates_open_call_and_logs_once(django_user_model: Any
     from crm.novosystem import handle_novosystem_event
 
     _enable_uis()
-    manager = django_user_model.objects.create_user(username="uis-ext", email="ext@example.com")
+    manager = django_user_model.objects.create_user(username="uis-ext", email="ext@example.com", is_staff=True)
     StaffVpbxProfile.objects.create(user=manager, extension="301")
     crm_client = Client.objects.create(email="uis@example.com", name="UIS", phone="79162223344")
 

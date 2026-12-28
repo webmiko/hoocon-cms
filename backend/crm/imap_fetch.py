@@ -593,20 +593,59 @@ def _create_lead_from_email(*, client: Client, subject: str, body: str) -> Lead:
     )
 
 
+def _active_staff_user(user: Any) -> Any | None:
+    """Return ``user`` only when it is an active staff account."""
+    if user is not None and getattr(user, "is_active", False) and getattr(user, "is_staff", False):
+        return user
+    return None
+
+
+def _mailbox_active_owner(box: _Mailbox) -> Any | None:
+    """Active staff owner of a personal StaffMailbox, or None."""
+    if box.staff_mailbox is None:
+        return None
+    return _active_staff_user(getattr(box.staff_mailbox, "user", None))
+
+
+def _active_client_or_company_owner(lead: Lead) -> Any | None:
+    """Return active staff assignee from ``lead.client`` or ``lead.client.company_ref``."""
+    if not lead.client_id:
+        return None
+    fresh_client = Client.objects.filter(pk=lead.client_id).select_related("assignee", "company_ref__assignee").first()
+    if fresh_client is None:
+        return None
+    direct = _active_staff_user(fresh_client.assignee)
+    if direct is not None:
+        return direct
+    company_ref: Any = fresh_client.company_ref
+    if company_ref is not None:
+        return _active_staff_user(company_ref.assignee)
+    return None
+
+
 def _route_new_lead(box: _Mailbox, lead: Lead) -> None:
     """Route an email-created lead.
 
-    A personal mailbox keeps the lead: the letter arrived for that manager.
-    The shared mailbox leaves it unassigned, same as a form on the site.
-    The sales letter then offers «Взять».
+    A personal mailbox of an active staff user keeps the lead: the letter
+    arrived for that manager. When a personal mailbox belongs to a deactivated
+    user, route first to the active owner of the linked client/company (so a
+    new sender from a transferred company reaches its new manager), otherwise
+    via ``assign_lead_on_create``, and notify sales so the request never
+    stalls on a disabled account. The shared mailbox leaves it unassigned,
+    same as a form on the site. The sales letter then offers «Взять».
     """
-    from leads.services import assign_lead_to_user
+    from leads.services import assign_lead_on_create, assign_lead_to_user
 
     if box.staff_mailbox is not None:
-        assign_lead_to_user(lead, box.staff_mailbox.user)
-        return
-    from django.db import transaction
-
+        owner = _mailbox_active_owner(box)
+        if owner is not None:
+            assign_lead_to_user(lead, owner)
+            return
+        fallback_owner = _active_client_or_company_owner(lead)
+        if fallback_owner is not None:
+            assign_lead_to_user(lead, fallback_owner)
+        else:
+            assign_lead_on_create(lead)
     from leads.tasks import send_lead_notification
 
     lead_id = lead.pk
@@ -664,7 +703,30 @@ def _notify_staff(msg_row: EmailMessage, box: _Mailbox) -> None:
             url=url,
         )
         if box.staff_mailbox is not None:
-            send_telegram_to_users([box.staff_mailbox.user], text)
+            owner = _mailbox_active_owner(box)
+            if owner is not None:
+                send_telegram_to_users([owner], text)
+            else:
+                recipient = None
+                if msg_row.client_id:
+                    fresh_client = (
+                        Client.objects.filter(pk=msg_row.client_id)
+                        .select_related("assignee", "company_ref__assignee")
+                        .first()
+                    )
+                    if fresh_client is not None:
+                        recipient = _active_staff_user(fresh_client.assignee)
+                        company_ref: Any = fresh_client.company_ref
+                        if recipient is None and company_ref is not None:
+                            recipient = _active_staff_user(company_ref.assignee)
+                if recipient is None and msg_row.lead_id:
+                    fresh_lead = Lead.objects.filter(pk=msg_row.lead_id).select_related("assignee").first()
+                    if fresh_lead is not None:
+                        recipient = _active_staff_user(fresh_lead.assignee)
+                if recipient is not None:
+                    send_telegram_to_users([recipient], text)
+                else:
+                    send_telegram_to_users(staff_telegram_recipients_managers(), text)
         else:
             send_telegram_to_users(staff_telegram_recipients_managers(), text)
     except Exception:  # noqa: BLE001 — алерт не должен ронять fetch

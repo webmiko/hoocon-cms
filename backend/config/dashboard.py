@@ -224,6 +224,27 @@ def _build_notifications(
                 },
             )
 
+    from crm.handover import can_handover_manager, inactive_managers_with_workload
+
+    if can_handover_manager(user):
+        pending_handover = inactive_managers_with_workload()
+        if pending_handover:
+            total_items = sum(item.total for item in pending_handover)
+            shown = ", ".join(item.display_name for item in pending_handover[:3])
+            if len(pending_handover) > 3:
+                shown = f"{shown} и ещё {len(pending_handover) - 3}"
+            handover_url = reverse("admin:crm_company_handover")
+            if len(pending_handover) == 1:
+                handover_url = f"{handover_url}?source={pending_handover[0].user.pk}"
+            items.append(
+                {
+                    "level": "warning",
+                    "title": f"У отключённых менеджеров остались дела: {total_items}",
+                    "hint": f"Передайте базу активным менеджерам ({shown}).",
+                    "url": handover_url,
+                },
+            )
+
     if not items:
         items.append(
             {

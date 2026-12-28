@@ -28,6 +28,11 @@
     <a href="{{ client_people_url }}">Контакты</a>
   </li>
   {% endif %}
+  {% if manager_handover_url %}
+  <li>
+    <a href="{{ manager_handover_url }}">Передать дела</a>
+  </li>
+  {% endif %}
   {{ block.super }}
 {% endblock %}
 

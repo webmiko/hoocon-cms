@@ -311,7 +311,7 @@ def _personal_smtp_mailbox(user: Any) -> Any | None:
     Ящик считается готовым к отправке, когда он включён и заполнены
     адрес, пароль приложения и SMTP-сервер.
     """
-    if user is None:
+    if user is None or not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
         return None
     mailbox = getattr(user, "mailbox", None)
     if (

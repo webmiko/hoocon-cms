@@ -396,15 +396,19 @@ def _client_lead_status_label(lead: Lead) -> str:
     return lead.get_status_display()
 
 
+def _is_active_staff(user: Any) -> bool:
+    return bool(user is not None and getattr(user, "is_active", False) and getattr(user, "is_staff", False))
+
+
 def _lead_manager(lead: Lead) -> dict[str, str]:
-    """Name and phone of the assignee. The login email is not a name."""
+    """Name and phone of the active assignee. Never leaks an inactive manager."""
     from crm.manager_signatures import manager_public_contact
 
     user = None
     card = cast(Client | None, lead.client)
-    if lead.assignee_id:
+    if lead.assignee_id and _is_active_staff(lead.assignee):
         user = lead.assignee
-    elif card is not None and card.assignee_id:
+    elif card is not None and card.assignee_id and _is_active_staff(card.assignee):
         user = card.assignee
     contact = manager_public_contact(user)
     return {"manager_name": contact["name"], "manager_phone": contact["phone"]}
