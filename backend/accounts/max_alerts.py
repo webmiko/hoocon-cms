@@ -48,6 +48,8 @@ def staff_max_recipients_superusers() -> QuerySet[Any]:
 
 def max_user_id_for(user: AbstractBaseUser) -> str:
     """Return trimmed MAX user id or empty string."""
+    if not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
+        return ""
     profile = getattr(user, "max_profile", None)
     if profile is None:
         return ""

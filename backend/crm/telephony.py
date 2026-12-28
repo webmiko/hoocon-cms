@@ -123,7 +123,16 @@ def _resolve_manager(extension: str) -> Any:
         return None
     from accounts.models import StaffVpbxProfile
 
-    profile = StaffVpbxProfile.objects.filter(extension=extension, is_enabled=True).select_related("user").first()
+    profile = (
+        StaffVpbxProfile.objects.filter(
+            extension=extension,
+            is_enabled=True,
+            user__is_active=True,
+            user__is_staff=True,
+        )
+        .select_related("user")
+        .first()
+    )
     return profile.user if profile else None
 
 

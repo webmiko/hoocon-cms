@@ -45,6 +45,8 @@ def staff_vk_recipients_superusers() -> QuerySet[Any]:
 
 
 def vk_user_id_for(user: AbstractBaseUser) -> str:
+    if not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
+        return ""
     profile = getattr(user, "vk_profile", None)
     if profile is None:
         return ""

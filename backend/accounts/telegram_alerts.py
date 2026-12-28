@@ -54,6 +54,8 @@ def staff_telegram_recipients_superusers() -> QuerySet[Any]:
 
 def telegram_chat_id_for(user: AbstractBaseUser) -> str:
     """Return trimmed chat id or empty string."""
+    if not getattr(user, "is_active", False) or not getattr(user, "is_staff", False):
+        return ""
     profile = getattr(user, "telegram_profile", None)
     if profile is None:
         return ""

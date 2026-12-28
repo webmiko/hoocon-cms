@@ -273,7 +273,11 @@ def _resolve_uis_manager(employee_id: Any, extension: str) -> Any:
     digits = "".join(ch for ch in raw if ch.isdigit())
     if digits:
         profile = (
-            StaffVpbxProfile.objects.filter(is_enabled=True)
+            StaffVpbxProfile.objects.filter(
+                is_enabled=True,
+                user__is_active=True,
+                user__is_staff=True,
+            )
             .filter(Q(uis_employee_id=digits) | Q(uis_employee_id=raw))
             .select_related("user")
             .first()

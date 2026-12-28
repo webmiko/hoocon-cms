@@ -308,12 +308,19 @@ def build_sales_report(
     email_sent &= Q(sent_at__lt=until)
     activity_created &= Q(created_at__lt=until)
 
+    from crm.handover import HANDOVER_ACTIVITY_SUBJECT_PREFIX
+    from crm.models import ActivityType
+
     leads = Lead.objects.all()
     quotes = Quote.objects.all()
     orders = Order.objects.all()
     emails = EmailMessage.objects.all()
     calls = Call.objects.all()
-    activities = Activity.objects.all()
+    activities = Activity.objects.exclude(
+        author__isnull=True,
+        activity_type=ActivityType.STATUS,
+        subject__startswith=HANDOVER_ACTIVITY_SUBJECT_PREFIX,
+    )
     clients = Client.objects.filter(is_active=True)
     if focus_id is not None:
         leads = leads.filter(Q(assignee_id=focus_id) | Q(processed_by_id=focus_id))

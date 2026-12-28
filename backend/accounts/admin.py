@@ -174,6 +174,16 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
             },
         ),
         (
+            "Дела в CRM",
+            {
+                "fields": ("crm_workload_summary",),
+                "description": (
+                    "Активная база, закреплённая за сотрудником. Перед увольнением или отключением "
+                    "передайте дела активному менеджеру; удалять сотрудника с историей в CRM нельзя."
+                ),
+            },
+        ),
+        (
             "Аварийный вход",
             {
                 "fields": ("recovery_codes_summary",),
@@ -223,6 +233,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         "username",
         "last_login",
         "date_joined",
+        "crm_workload_summary",
         "recovery_codes_summary",
         "passkeys_summary",
     )
@@ -251,6 +262,10 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 )
             return self.add_fieldsets
         fieldsets: tuple = self.fieldsets
+        from crm.handover import can_handover_manager
+
+        if not can_handover_manager(request.user):
+            fieldsets = tuple(fs for fs in fieldsets if fs[0] != "Дела в CRM")
         if not obj.is_superuser or not request.user.is_superuser:
             # Hide recovery fieldset for non-superuser targets/viewers.
             fieldsets = tuple(fs for fs in fieldsets if fs[0] != "Аварийный вход")
@@ -260,7 +275,7 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
 
     def get_readonly_fields(self, request: HttpRequest, obj: User | None = None) -> tuple:
         base = super().get_readonly_fields(request, obj)
-        extra = ("recovery_codes_summary", "passkeys_summary")
+        extra = ("crm_workload_summary", "recovery_codes_summary", "passkeys_summary")
         out = tuple(base)
         for name in extra:
             if name not in out:
@@ -329,6 +344,29 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
                 "vk_profile",
                 "mailbox",
             )
+        )
+
+    @admin.display(description="Дела в CRM")
+    def crm_workload_summary(self, obj: User) -> str:
+        """Show active CRM workload counts and a shortcut to the handover screen."""
+        if not obj.pk:
+            return "—"
+        from crm.handover import user_transferable_counts
+
+        counts = user_transferable_counts(obj)
+        url = f"{reverse('admin:crm_company_handover')}?source={obj.pk}"
+        return format_html(
+            '<p class="mb-2">Компаний: <strong>{}</strong> · Контактов: <strong>{}</strong> · '
+            "Открытых заявок: <strong>{}</strong> · Плановых звонков: <strong>{}</strong> · "
+            "Открытых чатов: <strong>{}</strong> · Закреплений: <strong>{}</strong></p>"
+            '<a class="button" href="{}">Передать дела…</a>',
+            counts.companies,
+            counts.clients,
+            counts.leads,
+            counts.planned_touches,
+            counts.conversations,
+            counts.company_rules,
+            url,
         )
 
     @admin.display(description="Резервные коды")
@@ -424,12 +462,68 @@ class UserAdmin(BaseUserAdmin, ModelAdmin):
         form: Any,
         change: bool,
     ) -> None:
-        """Ensure username stays equal to normalized email."""
+        """Ensure username stays equal to normalized email and run offboarding hygiene on deactivation."""
         email = (obj.email or "").strip().lower()
         if email:
             obj.email = email
             obj.username = email
+        was_active = False
+        if change and obj.pk:
+            was_active = bool(User.objects.filter(pk=obj.pk).values_list("is_active", flat=True).first())
         super().save_model(request, obj, form, change)
+        if was_active and not obj.is_active:
+            from accounts.offboarding import deactivate_staff_user
+
+            deactivate_staff_user(obj)
+            # Re-run after save_related so inline POST checkboxes cannot re-enable alerts/VPBX.
+            request._hoocon_deactivated_user = obj  # type: ignore[attr-defined]
+
+    def save_related(
+        self,
+        request: HttpRequest,
+        form: Any,
+        formsets: Any,
+        change: bool,
+    ) -> None:
+        """Re-apply offboarding hygiene after inlines are saved."""
+        super().save_related(request, form, formsets, change)
+        deactivated = getattr(request, "_hoocon_deactivated_user", None)
+        if deactivated is not None:
+            from accounts.offboarding import deactivate_staff_user
+
+            deactivate_staff_user(deactivated)
+
+    def get_deleted_objects(
+        self,
+        objs: Any,
+        request: HttpRequest,
+    ) -> tuple[Any, dict[str, int], set[str], list[str]]:
+        """Block single and bulk admin delete when any selected user has CRM history."""
+        from accounts.offboarding import USER_DELETE_WITH_HISTORY_ERROR, user_has_crm_history
+
+        deletable, model_count, perms_needed, protected = super().get_deleted_objects(objs, request)
+        extra_protected = list(protected)
+        for user_obj in objs:
+            if user_has_crm_history(user_obj):
+                extra_protected.append(f"{user_obj}: {USER_DELETE_WITH_HISTORY_ERROR}")
+        return deletable, model_count, perms_needed, extra_protected
+
+    def delete_model(self, request: HttpRequest, obj: User) -> None:
+        """Defense-in-depth guard against deleting a user with CRM history."""
+        from accounts.offboarding import USER_DELETE_WITH_HISTORY_ERROR, user_has_crm_history
+
+        if user_has_crm_history(obj):
+            raise PermissionDenied(USER_DELETE_WITH_HISTORY_ERROR)
+        super().delete_model(request, obj)
+
+    def delete_queryset(self, request: HttpRequest, queryset: Any) -> None:
+        """Defense-in-depth guard against bulk-deleting users with CRM history."""
+        from accounts.offboarding import USER_DELETE_WITH_HISTORY_ERROR, user_has_crm_history
+
+        for user_obj in queryset:
+            if user_has_crm_history(user_obj):
+                raise PermissionDenied(USER_DELETE_WITH_HISTORY_ERROR)
+        super().delete_queryset(request, queryset)
 
 
 class GroupAdmin(BaseGroupAdmin, ModelAdmin):

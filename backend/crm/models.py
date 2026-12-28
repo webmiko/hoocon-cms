@@ -1448,3 +1448,79 @@ class PlannedTouch(models.Model):
             key = f"{base}:{extra}"
             extra += 1
         return key
+
+
+class HandoverMode(models.TextChoices):
+    """Scope of a manager handover operation."""
+
+    FULL = "full", "Все дела"
+    PARTIAL = "partial", "Выбранные компании"
+
+
+class ManagerHandover(models.Model):
+    """Append-only audit log of transferring CRM records between staff."""
+
+    source_user: models.ForeignKey | None = models.ForeignKey(  # type: ignore[misc]
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handovers_from",
+        verbose_name="от кого",
+    )
+    target_user: models.ForeignKey | None = models.ForeignKey(  # type: ignore[misc]
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handovers_to",
+        verbose_name="кому",
+    )
+    actor: models.ForeignKey | None = models.ForeignKey(  # type: ignore[misc]
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="handovers_performed",
+        verbose_name="выполнил",
+    )
+    mode: models.CharField = models.CharField(
+        "режим",
+        max_length=16,
+        choices=HandoverMode.choices,
+        default=HandoverMode.FULL,
+        db_index=True,
+    )
+    note: models.CharField = models.CharField(
+        "комментарий",
+        max_length=300,
+        blank=True,
+        default="",
+    )
+    counts: models.JSONField = models.JSONField(
+        "передано записей",
+        default=dict,
+        blank=True,
+    )
+    moved_ids: models.JSONField = models.JSONField(
+        "идентификаторы записей",
+        default=dict,
+        blank=True,
+    )
+    deactivated_source: models.BooleanField = models.BooleanField(
+        "учётка отключена",
+        default=False,
+    )
+    created_at: models.DateTimeField = models.DateTimeField(
+        "создано",
+        auto_now_add=True,
+        db_index=True,
+    )
+
+    class Meta:
+        verbose_name = "передача дел"
+        verbose_name_plural = "передачи дел"
+        ordering = ("-created_at", "-id")
+
+    def __str__(self) -> str:
+        return f"Передача #{self.pk} ({self.get_mode_display()})"

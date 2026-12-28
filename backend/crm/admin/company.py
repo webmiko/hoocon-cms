@@ -9,7 +9,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied
 from django.db.models import Q, QuerySet
 from django.http import HttpRequest, HttpResponse, HttpResponseRedirect
-from django.urls import reverse
+from django.urls import path, reverse
 from django.utils.translation import gettext_lazy as _
 from unfold.admin import ModelAdmin, TabularInline
 
@@ -17,6 +17,7 @@ from accounts.roles import staff_sees_all_leads
 from config.admin_mixins import OpenChangeLinkMixin
 from config.admin_toggle import HooconToggleInput, LabeledToggleMixin
 from crm.admin.filters import ManagerFilter, WorkQueueFilter
+from crm.admin.handover import CompanyHandoverMixin
 from crm.admin.inline_extra import OneBlankInlineRowMixin
 from crm.admin.list_view import remember_list_view
 from crm.admin.work_label_form import WorkLabelAssignableFormMixin
@@ -263,7 +264,7 @@ class CompanyAdminForm(forms.ModelForm):
 
 
 @admin.register(Company)
-class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin):
+class CompanyAdmin(CompanyHandoverMixin, WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin):
     """Карточка юрлица: реквизиты + члены (целевая схема CRM-x)."""
 
     form = CompanyAdminForm
@@ -361,12 +362,25 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
             extra["company_card"] = build_company_card(company, request.user)
         return super().change_view(request, object_id, form_url, extra_context=extra)
 
+    def get_urls(self) -> list[Any]:
+        """Mount the manager handover screen under /admin/crm/company/handover/."""
+        custom = [
+            path(
+                "handover/",
+                self.admin_site.admin_view(self.handover_view),
+                name="crm_company_handover",
+            ),
+        ]
+        return custom + super().get_urls()
+
     def changelist_view(
         self,
         request: HttpRequest,
         extra_context: dict[str, Any] | None = None,
     ) -> HttpResponse:
-        """Link to client Excel import and export, following client-card permissions."""
+        """Link to client Excel import, export, and manager handover."""
+        from crm.handover import can_handover_manager
+
         extra = dict(extra_context or {})
         client_admin = self.admin_site._registry[Client]
         if client_admin.has_add_permission(request):
@@ -374,6 +388,8 @@ class CompanyAdmin(WorkLabelAssignableFormMixin, OpenChangeLinkMixin, ModelAdmin
         if client_admin.has_view_permission(request):
             extra["client_export_url"] = reverse("admin:crm_client_export_clients")
             extra["client_people_url"] = reverse("admin:crm_client_changelist")
+        if request.user.has_perm("crm.view_managerhandover") and can_handover_manager(request.user):
+            extra["manager_handover_url"] = reverse("admin:crm_company_handover")
         extra.update(remember_list_view(request, "company"))
         extra["hoocon_tabs"] = self._list_tabs(request)
         return super().changelist_view(request, extra_context=extra)

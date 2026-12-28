@@ -70,7 +70,7 @@ def load_reply_quote(token: str) -> Quote | None:
     if quote_id is None:
         return None
     quote = (
-        Quote.objects.select_related("client", "created_by", "lead")
+        Quote.objects.select_related("client", "client__assignee", "created_by", "lead")
         .filter(pk=quote_id)
         .exclude(status=QuoteStatus.DRAFT)
         .first()
@@ -93,19 +93,31 @@ def _quote_lead(quote: Quote) -> Lead | None:
     return cast(Lead | None, quote.lead)
 
 
-def _quote_manager(quote: Quote) -> AbstractBaseUser | None:
-    created = quote.created_by
-    if created is not None:
-        return cast(AbstractBaseUser, created)
-    assignee = _quote_client(quote).assignee
-    return cast(AbstractBaseUser, assignee) if assignee is not None else None
+def _is_active_staff(user: Any) -> bool:
+    return bool(user is not None and getattr(user, "is_active", False) and getattr(user, "is_staff", False))
+
+
+def resolve_active_quote_manager(
+    quote: Quote,
+    *,
+    author: AbstractBaseUser | None = None,
+) -> AbstractBaseUser | None:
+    """Resolve the active staff contact for a quote (public page, emails, replies).
+
+    Priority: explicit active staff ``author`` → active ``quote.created_by`` →
+    active ``quote.client.assignee`` → ``None``.
+    """
+    for candidate in (author, quote.created_by, _quote_client(quote).assignee):
+        if _is_active_staff(candidate):
+            return cast(AbstractBaseUser, candidate)
+    return None
 
 
 def reply_preview(quote: Quote) -> dict[str, Any]:
     """Fields the public page may show. No prices and no client email."""
     from crm.manager_signatures import manager_public_contact
 
-    contact = manager_public_contact(_quote_manager(quote))
+    contact = manager_public_contact(resolve_active_quote_manager(quote))
     expired = quote_is_expired(quote)
     return {
         "number": quote.number,
@@ -120,21 +132,24 @@ def reply_preview(quote: Quote) -> dict[str, Any]:
 
 
 def _notify_manager(quote: Quote, *, subject: str, body: str) -> None:
-    """Queue one letter to the manager. SMTP stays off the client's request."""
+    """Queue letter(s) to the active manager, or LEAD_NOTIFY_EMAIL fallback."""
     from crm.mail_links import staff_reply_to_email
     from crm.tasks import send_quote_reply_mail
+    from leads.services import parse_notify_emails
 
-    recipient = staff_reply_to_email(_quote_manager(quote))
-    if not recipient:
+    primary = staff_reply_to_email(resolve_active_quote_manager(quote))
+    recipients = [primary] if primary else parse_notify_emails(getattr(settings, "LEAD_NOTIFY_EMAIL", "") or "")
+    if not recipients:
         return
-    try:
-        send_quote_reply_mail.delay(subject, body, recipient)
-    except Exception as exc:
-        logger.exception(
-            "quote_reply_notify_enqueue_failed quote_id=%s type=%s",
-            quote.pk,
-            type(exc).__name__,
-        )
+    for recipient in recipients:
+        try:
+            send_quote_reply_mail.delay(subject, body, recipient)
+        except Exception as exc:
+            logger.exception(
+                "quote_reply_notify_enqueue_failed quote_id=%s type=%s",
+                quote.pk,
+                type(exc).__name__,
+            )
 
 
 def accept_quote(token: str) -> dict[str, Any]:

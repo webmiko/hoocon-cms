@@ -64,6 +64,8 @@ _CRM_MODELS: Final[tuple[str, ...]] = (
     "worklabel",
     "plannedtouch",
 )
+# Append-only audit journal: view-only for Админ and Аналитик, hidden from Менеджер.
+_CRM_AUDIT_MODELS: Final[tuple[str, ...]] = ("managerhandover",)
 
 # Кабинет клиента: заказы/спеки/рекламации (аккаунты — только «Админ»/сервисы).
 _ACCOUNT_MODELS: Final[tuple[str, ...]] = (
@@ -130,6 +132,7 @@ _ADMIN_PERMS: Final[frozenset[tuple[str, str]]] = (
     | _crud("content", _CONTENT_MODELS)
     | _crud("leads", ("lead",))
     | _crud("crm", _CRM_MODELS)
+    | _view_only("crm", _CRM_AUDIT_MODELS)
     | _crud("cabinet", _ACCOUNT_MODELS)
     | _view_only("accounts", ("clientaccount", "socialaccount"))
     | _crud("redirects", ("redirect",))
@@ -159,6 +162,7 @@ _MANAGER_PERMS: Final[frozenset[tuple[str, str]]] = (
 _ANALYST_PERMS: Final[frozenset[tuple[str, str]]] = (
     _view_only("leads", ("lead",))
     | _view_only("crm", _CRM_MODELS)
+    | _view_only("crm", _CRM_AUDIT_MODELS)
     | _view_only("cabinet", _ACCOUNT_MODELS)
     | _view_only("catalog", _CATALOG_MODELS + ("analogmap",))
     | _view_only("supportchat", _SUPPORTCHAT_MODELS)
