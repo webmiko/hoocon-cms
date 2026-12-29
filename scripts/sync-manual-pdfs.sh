@@ -56,11 +56,39 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ -f "${ROOT}/.local/deploy.env" ]]; then
-  # shellcheck disable=SC1091
+_CALLER_VARS=(
+  SSH_HOST
+  DEPLOY_PATH
+  WWW_MANUALS
+  MANUALS_DIR
+  MANUALS_SETTLE_SEC
+  MANUALS_STATE_DIR
+  MANUALS_ALLOWLIST
+  MANUALS_INSTRUCTIONS_MANIFEST
+  MANUALS_PASSPORTS_MANIFEST
+  MANUALS_PYTHON
+)
+_SAVED_SET=()
+_SAVED_VAL=()
+for _v in "${_CALLER_VARS[@]}"; do
+  if [[ -n "${!_v:-}" ]]; then
+    _SAVED_SET+=("${_v}")
+    _SAVED_VAL+=("${!_v}")
+  fi
+done
+
+_DEPLOY_ENV="${MANUALS_DEPLOY_ENV_FILE:-${ROOT}/.local/deploy.env}"
+if [[ -f "${_DEPLOY_ENV}" ]]; then
+  # shellcheck disable=SC1090
   set -a
-  source "${ROOT}/.local/deploy.env"
+  source "${_DEPLOY_ENV}"
   set +a
+fi
+
+if [[ ${#_SAVED_SET[@]} -gt 0 ]]; then
+  for _i in "${!_SAVED_SET[@]}"; do
+    export "${_SAVED_SET[_i]}=${_SAVED_VAL[_i]}"
+  done
 fi
 
 SSH_HOST="${SSH_HOST:-hoocon-prod}"
@@ -207,12 +235,23 @@ if [[ ! -d "${MANUALS_DIR}" ]]; then
 fi
 SRC="$(cd -P "${MANUALS_DIR}" && pwd)"
 
-if [[ "${DEPLOY_PATH}" == *"'"* || "${DEPLOY_PATH}" == *$'\n'* ]]; then
-  log "ERROR: недопустимые символы в DEPLOY_PATH" >&2
+_is_safe_remote_path() {
+  local p="$1"
+  [[ "${p}" =~ ^/[A-Za-z0-9._/-]+$ ]] || return 1
+  [[ "${p}" != *"/../"* && "${p}" != *"/.." ]] || return 1
+  return 0
+}
+
+if [[ ! "${SSH_HOST}" =~ ^[A-Za-z0-9._@:-]+$ || "${SSH_HOST}" == -* ]]; then
+  log "ERROR: недопустимые символы в SSH_HOST" >&2
   exit 1
 fi
-if [[ "${WWW_MANUALS}" == *"'"* || "${WWW_MANUALS}" == *$'\n'* ]]; then
-  log "ERROR: недопустимые символы в WWW_MANUALS" >&2
+if ! _is_safe_remote_path "${DEPLOY_PATH}"; then
+  log "ERROR: недопустимые символы в DEPLOY_PATH (требуется абсолютный путь без пробелов и спецсимволов)" >&2
+  exit 1
+fi
+if ! _is_safe_remote_path "${WWW_MANUALS}"; then
+  log "ERROR: недопустимые символы в WWW_MANUALS (требуется абсолютный путь без пробелов и спецсимволов)" >&2
   exit 1
 fi
 

@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import signal
 import stat
@@ -536,3 +537,212 @@ def test_manual_deploy_syncs_pdfs_after_smoke() -> None:
     deploy = (ROOT / "scripts" / "deploy-to-vps.sh").read_text(encoding="utf-8")
     assert deploy.index("SPA GET ok") < deploy.index("./scripts/sync-manual-pdfs.sh")
     assert deploy.index("./scripts/sync-manual-pdfs.sh") < deploy.index("Manual deploy OK")
+
+
+def test_sync_rejects_shell_metacharacters_spaces_and_bad_ssh_host(tmp_path: Path) -> None:
+    """H-1 regression: openrsync strips quotes in --rsync-path; unsafe WWW_MANUALS/DEPLOY_PATH/SSH_HOST fail closed."""
+    env, _pdf, calls, _cap = _setup(tmp_path)
+
+    for bad_www in (
+        "/tmp/my manuals/$HOME;whoami",
+        "/var/www/hoocon manuals",
+        "/tmp/$(id)",
+        "/var/www/../etc",
+        "relative/path",
+    ):
+        res = _run({**env, "WWW_MANUALS": bad_www})
+        assert res.returncode != 0, f"expected rejection for WWW_MANUALS={bad_www!r}"
+        assert "недопустимые символы в WWW_MANUALS" in res.stderr, res.stderr
+        assert _calls(calls) == ""
+
+    for bad_deploy in ("/opt/hoocon;id", "/opt/hoo con", "/opt/../etc", "relative"):
+        res = _run({**env, "DEPLOY_PATH": bad_deploy})
+        assert res.returncode != 0, f"expected rejection for DEPLOY_PATH={bad_deploy!r}"
+        assert "недопустимые символы в DEPLOY_PATH" in res.stderr, res.stderr
+        assert _calls(calls) == ""
+
+    for bad_host in ("-oProxyCommand=id", "host;id", "user@host name", "host$(id)"):
+        res = _run({**env, "SSH_HOST": bad_host})
+        assert res.returncode != 0, f"expected rejection for SSH_HOST={bad_host!r}"
+        assert "недопустимые символы в SSH_HOST" in res.stderr, res.stderr
+        assert _calls(calls) == ""
+
+    # Verify real system rsync (preferring /usr/bin/rsync openrsync on macOS) + fake ssh argv.
+    real_rsync = "/usr/bin/rsync" if Path("/usr/bin/rsync").exists() else shutil.which("rsync")
+    assert real_rsync is not None
+    ssh_argv_log = tmp_path / "real-rsync-ssh-argv.log"
+    fake_ssh = tmp_path / "fake-ssh-argv.sh"
+    _write_exec(
+        fake_ssh,
+        f'#!/usr/bin/env bash\nfor a in "$@"; do printf "ARG:[%s]\\n" "$a" >> "{ssh_argv_log}"; done\nexit 1\n',
+    )
+    probe_src = tmp_path / "probe-src"
+    probe_src.mkdir()
+    (probe_src / "a.pdf").write_bytes(b"%PDF-1.4\n")
+    valid_www = "/var/www/hoocon/manuals-src"
+    subprocess.run(
+        [
+            real_rsync,
+            "-rptz",
+            "--delay-updates",
+            f"--rsync-path=flock -w 60 -- '{valid_www}/.sync.lock' rsync",
+            "-e",
+            str(fake_ssh),
+            f"{probe_src}/",
+            f"stub-host:{valid_www}/",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    argv_text = ssh_argv_log.read_text(encoding="utf-8")
+    assert "ARG:[stub-host]" in argv_text
+    assert f"{valid_www}/.sync.lock" in argv_text
+    assert f"ARG:[{valid_www}/]" in argv_text
+
+
+def test_caller_env_overrides_deploy_env_file(tmp_path: Path) -> None:
+    """M-3 regression: .local/deploy.env supplies defaults without clobbering explicit caller env vars."""
+    env, _pdf, calls, _cap = _setup(tmp_path)
+    deploy_env = tmp_path / "deploy.env"
+    deploy_env.write_text(
+        "SSH_HOST=hoocon-prod-should-not-win\n"
+        "DEPLOY_PATH=/opt/prod-should-not-win\n"
+        "WWW_MANUALS=/var/www/from-deploy-env\n",
+        encoding="utf-8",
+    )
+    # Caller explicitly sets SSH_HOST and DEPLOY_PATH (in _setup), leaves WWW_MANUALS unset -> deploy.env fills it.
+    env_with_file = {**env, "MANUALS_DEPLOY_ENV_FILE": str(deploy_env)}
+    env_with_file.pop("WWW_MANUALS", None)
+    res = _run(env_with_file)
+    assert res.returncode == 0, res.stderr
+    log = _calls(calls)
+    assert "stub-host:/var/www/from-deploy-env/" in log
+    assert "hoocon-prod-should-not-win" not in log
+    assert "cd '/opt/hoocon'" in log
+    assert "/opt/prod-should-not-win" not in log
+
+
+def test_deploy_to_vps_caller_env_overrides_deploy_env_file(tmp_path: Path) -> None:
+    """R-5 regression: deploy-to-vps.sh preserves explicit caller env over .local/deploy.env."""
+    deploy_env = tmp_path / "deploy.env"
+    deploy_env.write_text(
+        "SSH_HOST=hoocon-prod-should-not-win\nDEPLOY_PATH=/opt/prod-should-not-win\nDOCKER_PLATFORM=linux/arm64\n",
+        encoding="utf-8",
+    )
+    inherited = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("COV_CORE_", "COVERAGE_")) and k not in {"DOCKER_PLATFORM", "DEPLOY_IMAGE"}
+    }
+    env = {
+        **inherited,
+        "DEPLOY_ENV_FILE": str(deploy_env),
+        "SSH_HOST": "staging-host",
+        "DEPLOY_PATH": "/opt/staging",
+        "SMOKE_HOST": "staging-host",
+    }
+    res = subprocess.run(
+        ["bash", str(ROOT / "scripts" / "deploy-to-vps.sh"), "--dry-run", "--skip-checks"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, res.stderr
+    assert "Manual deploy → staging-host (/opt/staging)" in res.stdout
+    assert "Platform: linux/arm64" in res.stdout
+    assert "hoocon-prod-should-not-win" not in res.stdout
+    assert "/opt/prod-should-not-win" not in res.stdout
+
+
+def test_deploy_to_vps_forwards_manuals_env_and_deploy_env_file_to_sync(tmp_path: Path) -> None:
+    """С-4 regression: deploy-to-vps.sh preserves MANUALS_* caller env and forwards DEPLOY_ENV_FILE."""
+    sandbox = tmp_path / "repo"
+    scripts_dir = sandbox / "scripts"
+    scripts_dir.mkdir(parents=True)
+    (sandbox / "frontend" / "dist").mkdir(parents=True)
+    manuals_dir = sandbox / "_инструкции-pdf"
+    manuals_dir.mkdir()
+
+    shutil.copy2(ROOT / "scripts" / "deploy-to-vps.sh", scripts_dir / "deploy-to-vps.sh")
+    (scripts_dir / "deploy-remote.sh").write_text("#!/usr/bin/env bash\nexit 0\n", encoding="utf-8")
+    (scripts_dir / "deploy-remote.sh").chmod(0o755)
+
+    captured = tmp_path / "sync-env.txt"
+    sync_stub = scripts_dir / "sync-manual-pdfs.sh"
+    sync_stub.write_text(
+        "#!/usr/bin/env bash\n"
+        f"cat > {shlex.quote(str(captured))} <<EOF\n"
+        "MANUALS_ALLOWLIST=${MANUALS_ALLOWLIST:-}\n"
+        "MANUALS_INSTRUCTIONS_MANIFEST=${MANUALS_INSTRUCTIONS_MANIFEST:-}\n"
+        "MANUALS_PASSPORTS_MANIFEST=${MANUALS_PASSPORTS_MANIFEST:-}\n"
+        "MANUALS_STATE_DIR=${MANUALS_STATE_DIR:-}\n"
+        "MANUALS_PYTHON=${MANUALS_PYTHON:-}\n"
+        "MANUALS_DEPLOY_ENV_FILE=${MANUALS_DEPLOY_ENV_FILE:-}\n"
+        "WWW_MANUALS=${WWW_MANUALS:-}\n"
+        "EOF\n",
+        encoding="utf-8",
+    )
+    sync_stub.chmod(0o755)
+
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    for tool, body in (
+        ("git", "echo deadbeef1234"),
+        ("docker", 'if [[ "${1:-}" == "image" ]]; then echo linux/amd64; fi; exit 0'),
+        ("ssh", "exit 0"),
+        ("curl", "echo '<div id=\"root\"></div>'"),
+    ):
+        p = fake_bin / tool
+        p.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+        p.chmod(0o755)
+
+    deploy_env = tmp_path / "staging.env"
+    deploy_env.write_text(
+        "SSH_HOST=staging-host\n"
+        "DEPLOY_PATH=/opt/staging\n"
+        "SMOKE_HOST=staging-host\n"
+        "WWW_MANUALS=/var/www/staging-manuals\n"
+        "MANUALS_ALLOWLIST=/from-file/allowlist.json\n"
+        "MANUALS_INSTRUCTIONS_MANIFEST=/from-file/instr.json\n"
+        "MANUALS_PASSPORTS_MANIFEST=/from-file/pass.json\n"
+        "MANUALS_STATE_DIR=/from-file/state\n"
+        "MANUALS_PYTHON=/from-file/python\n",
+        encoding="utf-8",
+    )
+
+    inherited = {
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("COV_CORE_", "COVERAGE_", "MANUALS_", "SSH_HOST", "DEPLOY_", "SMOKE_", "WWW_MANUALS"))
+    }
+    env = {
+        **inherited,
+        "PATH": f"{fake_bin}:{os.environ.get('PATH', '')}",
+        "DEPLOY_ENV_FILE": str(deploy_env),
+        "MANUALS_DIR": str(manuals_dir),
+        "MANUALS_ALLOWLIST": "/from-caller/allowlist.json",
+        "MANUALS_INSTRUCTIONS_MANIFEST": "/from-caller/instr.json",
+        "MANUALS_PASSPORTS_MANIFEST": "/from-caller/pass.json",
+        "MANUALS_STATE_DIR": "/from-caller/state",
+        "MANUALS_PYTHON": "/from-caller/python",
+    }
+    res = subprocess.run(
+        ["bash", str(scripts_dir / "deploy-to-vps.sh"), "--skip-checks", "--skip-frontend"],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert res.returncode == 0, f"stdout={res.stdout}\nstderr={res.stderr}"
+    got = dict(line.split("=", 1) for line in captured.read_text(encoding="utf-8").splitlines())
+    assert got["MANUALS_ALLOWLIST"] == "/from-caller/allowlist.json"
+    assert got["MANUALS_INSTRUCTIONS_MANIFEST"] == "/from-caller/instr.json"
+    assert got["MANUALS_PASSPORTS_MANIFEST"] == "/from-caller/pass.json"
+    assert got["MANUALS_STATE_DIR"] == "/from-caller/state"
+    assert got["MANUALS_PYTHON"] == "/from-caller/python"
+    assert got["MANUALS_DEPLOY_ENV_FILE"] == str(deploy_env)
+    assert got["WWW_MANUALS"] == "/var/www/staging-manuals"
