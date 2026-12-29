@@ -1,0 +1,313 @@
+{
+  "schema_version": 1,
+  "description": "SHA256-pinned manifest of human-reviewed RU/EN instruction manuals and BR CAD drawings approved for publication. Any new or modified manual PDF in shared Yandex.Disk fails closed until reviewed and added here.",
+  "h81_catalog_sha256": "b7f0b67a181ae245fdf601fbcc7b485a7649040d52a04ef1bc9b8df53cdca35e",
+  "entries": [
+    {
+      "rel_path": "RU/DA10FQU-D_DS.pdf",
+      "sha256": "0674a690806fa68ab4f7934a17aab6138101b1e7d86588e601df5662ee5154d2",
+      "series": "dafqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA10FU-D_DS.pdf",
+      "sha256": "48e86954bf33fe6c3bf14a0fe3e5fc7757c349a4c896b0fa6abb7d45ee29c7a8",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA10FU24-A_AS.pdf",
+      "sha256": "1b5e69cbf31b984001cdee5bf24752faaec0e7491a1f9f0a729d53e26673ffee",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA15FU-D_DS.pdf",
+      "sha256": "48e86954bf33fe6c3bf14a0fe3e5fc7757c349a4c896b0fa6abb7d45ee29c7a8",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA15FU24-A_AS.pdf",
+      "sha256": "1b5e69cbf31b984001cdee5bf24752faaec0e7491a1f9f0a729d53e26673ffee",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA20FU-D_DS.pdf",
+      "sha256": "48e86954bf33fe6c3bf14a0fe3e5fc7757c349a4c896b0fa6abb7d45ee29c7a8",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA20FU24-A_AS.pdf",
+      "sha256": "1b5e69cbf31b984001cdee5bf24752faaec0e7491a1f9f0a729d53e26673ffee",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA2MU-A_AS.pdf",
+      "sha256": "df5ebbbb1c0a8c199abdd0c113a13a66547c3384d6a3d3156f0436e6fafd8d78",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA2MU-D_DS.pdf",
+      "sha256": "9f778c87a1f485bdde00fc0b1848ea9a66394497ad1d69001785a1b9c25c50a5",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA3FU-D_DS.pdf",
+      "sha256": "47adbe7defebef1b9e83ea12c15abee8da453036878a87fab4e8bf80e304b1d8",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA4_6MU-A_AS.pdf",
+      "sha256": "02cba8a280b5899f99ea8ce22016026ec0ff74ecc788e607587a72cef8b24cf6",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA4_6MU-D_DS.pdf",
+      "sha256": "1f6258589908c4dbd2637a4e95255af2ec0dc218c0957fc378fc20f6e71d6b00",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA5FU-D_DS.pdf",
+      "sha256": "2b38818ff5454428a6fad4add901c878d610749e08301bee44b79b15af8b372e",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA5FU24-A_AS.pdf",
+      "sha256": "c9c55af24e952b302f322320119a9b2f983f35ea269fdc955b03c6455dea4c95",
+      "series": "dafu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA5MQU-A_AS.pdf",
+      "sha256": "2dee37071f5b2fe98ad0038c6f33734088fb502acb4e7a671ae9c6025015d2a5",
+      "series": "damqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA5MQU-D_DS.pdf",
+      "sha256": "5cb6f467a63f76a15a7e14851cf84a47cd0e337e9d8792c02b933e7fb0d44bd5",
+      "series": "damqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24MQU230-A_AS.pdf",
+      "sha256": "1057f2a565d6cf52f19af9b46fe8b5399cb26e95b11fefe782d030b012acb1c7",
+      "series": "damqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24MQU230-D_DS.pdf",
+      "sha256": "d4b03b576ba21ebc369aa75a052a39bcdd620ba91ee9dd24d11f19b97e33d877",
+      "series": "damqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24MQU24-A_AS.pdf",
+      "sha256": "21630390195293772d990c1897dffce16f0d40e9768c362e3e26d12b6f46f39a",
+      "series": "damqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24_32MU230-A_AS.pdf",
+      "sha256": "05502d5304762433c87a0881e59c79b6660549a4c168de95e42d4e1e8c4cb7b6",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24_32MU230-D_DS.pdf",
+      "sha256": "3b0aef0e86eea40c200d9610fbb96736dbeeaa65cf286c491225e01488644b9f",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24_32MU24-A_AS.pdf",
+      "sha256": "095fb5d3a2cba8a024bf35ab1aabd99c6490147ee6f77a54798c39c5af3ddb64",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/DA8_16_24_32MU24-D_DS.pdf",
+      "sha256": "106006b14057ade2d7e212bb0c9614d1fbb8e59a09206cc581cdce1fb1704438",
+      "series": "damu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-10.pdf",
+      "sha256": "56578c089e6c249b9f2ea4f37b56ec39ed672ccb5ee06368e2ffeafe444f87ef",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-10Q.pdf",
+      "sha256": "114fc0d3e447ad8bc087ae0bf7222480b045c637ce0ffbe761e62f5f2dd38d05",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-2.pdf",
+      "sha256": "7d1ebad5c95b2dedb38168eebb700bedb3e5fdf6a4911a684e74e9487a277932",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-20.pdf",
+      "sha256": "8876e54b5dd60c64ce46ad87b597312fe13bbc83521bf21c520a7b492fe3658f",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-20Q.pdf",
+      "sha256": "cb925dbdc23d8ea41c0d16525093d4863e961ea708ad093dadb117b3dda9775c",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-40.pdf",
+      "sha256": "557f0484900d52e72c1cd7c9a59a1abd145e0cf27de963874629c6965a17ce7f",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-40Q.pdf",
+      "sha256": "43d975c10c2ece067ad809481326b63568cd8fdb66e6c2b332e5592a1121c67e",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-5.pdf",
+      "sha256": "11935510c0cbb7e26cd712444d91a75db957b0f306a135116428c702997819ab",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-5Q.pdf",
+      "sha256": "78b3b2169b69c8228ef3e1479227d2695ac5ccd8f3c661995130feca27043b77",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-5UQ.pdf",
+      "sha256": "be6b595b118cbeecbe2133974d52035b5430f8efaf4fe92de5bfe4e9902b7655",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVA-8Q.pdf",
+      "sha256": "c9a472e6764260640336b8ad96d5dd1ef44074c48dc188e1e586eefb2f12e17d",
+      "series": "hva",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVD-10F-S_ST.pdf",
+      "sha256": "fa171010af9820be2027ef907768335d707d8f4e9d2503a029934b72ecb6fe61",
+      "series": "hvd",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVD-10F-S_SX.pdf",
+      "sha256": "e4a56fdd6220b1d50ce89b1b492018116236a5885c5e145433d41e0046a606f0",
+      "series": "hvd",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVD-3F-S_ST.pdf",
+      "sha256": "41cdd3e166c035de7c31f584d3cf957690a60c90c9a9c4d0ab59d2ed18ada8c3",
+      "series": "hvd",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/HVD-5F-S_ST.pdf",
+      "sha256": "f84da25755372c93cc1d65d1fbdba04b73a44c86b387517bc217dff89bda25b9",
+      "series": "hvd",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA10FQU-DS_DST.pdf",
+      "sha256": "149c2ffaac637582731997cdbda0a40084f91f8eadd613da151af9d6480a8118",
+      "series": "safqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA10FU-DS_DST.pdf",
+      "sha256": "f03d32172cf525f5978428f6eb92938a28e9ed8259df5b9e1fcf158517c427c8",
+      "series": "safu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA10MU-DS.pdf",
+      "sha256": "951d72332c4b060859059fbacc5e76efe704a885db3420c77bfa25bf7f5adeea",
+      "series": "samu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA15FU-DS_DST.pdf",
+      "sha256": "0eacf98f33b89e315b15d0302ba9bf444c27423cb56aae88b8ab81c2add2f272",
+      "series": "safu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA15MU-DS.pdf",
+      "sha256": "fcaffb589e245c3a7882f567871c6b3c6bd2631d1c862cd1ec4ec98f2a074b75",
+      "series": "samu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA30MU-DS.pdf",
+      "sha256": "f884709d77adf57bac0192d3b06a0c78be6f6ed8ec709d41cec246abca3959b9",
+      "series": "samu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA3FQU-DS_DST.pdf",
+      "sha256": "b36d32086777349da8ef9e4c47acca7419a0e964628eb3c0ea0ab18de9eab816",
+      "series": "safqu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA3FU-DS_DST.pdf",
+      "sha256": "19c1e8df7b057cb3850fe3f60345b642e91a1561b8cc38b51ce31a5f3e45ff01",
+      "series": "safu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA5FU-DS_DST.pdf",
+      "sha256": "5b782eb574c783c9d4c1d7171bc2e66b50d7242dde7a31acfb5b89115f7d65e5",
+      "series": "safu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/SA7MU-DS.pdf",
+      "sha256": "24ab32b8efe4d7500a37648be31cfb720c28098dc3081ab192f88438885e59ae",
+      "series": "samu",
+      "kind": "actuator"
+    },
+    {
+      "rel_path": "RU/Техничка на кронштейн.pdf",
+      "sha256": "1a60209f486078ef14faea42f68e50b1e11ced8335341227a8df6349c33a95d5",
+      "series": "br",
+      "kind": "br"
+    },
+    {
+      "rel_path": "RU/Техничка штока BR-M.pdf",
+      "sha256": "f6942fb492ae7be43392526a613e05313fb4aed8aabebe6cc7056d11a2736358",
+      "series": "br",
+      "kind": "br"
+    },
+    {
+      "rel_path": "RU/Техничка штока BR-ML.pdf",
+      "sha256": "bf5210294060df26693acf2200cea3abc5156799bd787305c5fdd882ca5ecb76",
+      "series": "br",
+      "kind": "br"
+    }
+  ]
+}
