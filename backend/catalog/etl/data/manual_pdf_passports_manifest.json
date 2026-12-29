@@ -4,62 +4,62 @@
   "entries": [
     {
       "rel_path": "паспорт изделия/DA10FU230-D — паспорт (RU).pdf",
-      "sha256": "c3c14d0429b761d0b4e63daa41cd8b1bc274e0ab8aa3169c0d7b1e56ba61c6e2",
+      "sha256": "b5b5cd371c1fe2e7ccc78cfad43942317ba539da7b426e80fe3e7a294ed5bb62",
       "sku_code": "DA10FU230-D"
     },
     {
       "rel_path": "паспорт изделия/DA10FU230-DS — паспорт (RU).pdf",
-      "sha256": "a36536707f6c0a3784a2a713479127de54cd63c0bbda00aa2629f199a13ad33e",
+      "sha256": "7b8fc05550cc0230b8f6df611ac32df86442eb7dfc19eb4f9ae8f15a2793f94d",
       "sku_code": "DA10FU230-DS"
     },
     {
       "rel_path": "паспорт изделия/DA10FU24-A — паспорт (RU).pdf",
-      "sha256": "bb3aadb6637620d57a5fd46df23b8c15097ca9c85225156a6a184a8dc8ccd661",
+      "sha256": "07993e4704ad1f8d757ad1bcc439d0796c19bb96e3f663a00657e0303e4cd337",
       "sku_code": "DA10FU24-A"
     },
     {
       "rel_path": "паспорт изделия/DA10FU24-AS — паспорт (RU).pdf",
-      "sha256": "ddc861013c0c32017d084d3c3f19936cb8c646078ff0510c996e71f48678039c",
+      "sha256": "68fd042e5002ad1a2b8ecbf6a1c07bd4b3ccafbff8238123b9265dc91cd4ece7",
       "sku_code": "DA10FU24-AS"
     },
     {
       "rel_path": "паспорт изделия/DA10FU24-D — паспорт (RU).pdf",
-      "sha256": "48e3cda2770632a277f18dbb6c22d7a3f8d9147288d19d318df4bc15809e62be",
+      "sha256": "19bdf838c9bdf9705b9823388d10ec74fe02b8637f6d50d8b1906d780b014b1e",
       "sku_code": "DA10FU24-D"
     },
     {
       "rel_path": "паспорт изделия/DA10FU24-DS — паспорт (RU).pdf",
-      "sha256": "7786bffa151d5ea2b2d3430d64a64a95758d99675b0efb6d7fd6d59cd2e3e5d2",
+      "sha256": "cc5800da03a8960fbfdb751ac0ee8341cca854a23f067fca89e4853588ec3951",
       "sku_code": "DA10FU24-DS"
     },
     {
       "rel_path": "паспорт изделия/DA15FU230-D — паспорт (RU).pdf",
-      "sha256": "0127c6e1d5861adabc91c1b14425b7db8fd1197c23c11e45391246a553d3d63d",
+      "sha256": "ca47013a3cb58aa9b6c41d7ff81c3b6f5362ff68f72d1621bb8c8ae680f67974",
       "sku_code": "DA15FU230-D"
     },
     {
       "rel_path": "паспорт изделия/DA15FU230-DS — паспорт (RU).pdf",
-      "sha256": "761865a063d322ebe6ee71c17a68a24e32f5d07113261b9fb9b0adf36e048071",
+      "sha256": "5b89e5171a34fb0a40b1a8fa4a96cc8841f82afcfc3f29de2b1654c4a65bd70f",
       "sku_code": "DA15FU230-DS"
     },
     {
       "rel_path": "паспорт изделия/DA15FU24-A — паспорт (RU).pdf",
-      "sha256": "8723d72c292ee23c7240368888d62da5832f43e8412b1fcd620c9e0f95c4a711",
+      "sha256": "e5b0c2b3ed9060969a485de0665cdd12349d42c2088d8dcea88749bcf61afdc2",
       "sku_code": "DA15FU24-A"
     },
     {
       "rel_path": "паспорт изделия/DA15FU24-AS — паспорт (RU).pdf",
-      "sha256": "d23297cc42a6f511043ff82e1bb489066a314c655b6e9e61f2a2fde545a765a7",
+      "sha256": "56b1446dd3674205f200d36c3ae4b46dba9e96567f11589ae783ec55b7b2408c",
       "sku_code": "DA15FU24-AS"
     },
     {
       "rel_path": "паспорт изделия/DA15FU24-D — паспорт (RU).pdf",
-      "sha256": "4b8260a2d848b2fd4ecc8d4c9df1db0765dc40e704ed539ad420f2da30f2b8ec",
+      "sha256": "7a1ee0177cae582093ce2e2fd18871318614de615a23ce3178dc82a1ceb92b2b",
       "sku_code": "DA15FU24-D"
     },
     {
       "rel_path": "паспорт изделия/DA15FU24-DS — паспорт (RU).pdf",
-      "sha256": "7a3be160478e23377d1929303298b6e8309aa4a3cb3807cdf37787bcc1bcfe27",
+      "sha256": "c35c69356d539c99f5f3252e2cc19796ceb68e862ae2a04e71236557fc9e0d54",
       "sku_code": "DA15FU24-DS"
     },
     {
@@ -144,32 +144,32 @@
     },
     {
       "rel_path": "паспорт изделия/DA20FU230-D — паспорт (RU).pdf",
-      "sha256": "f41934e3e9b1c485d4efc94217f865181292984d7f93b1842d8bcf25db1c70d1",
+      "sha256": "69d48c90c3a975e5024645ef6a98bf1371db0ea8ecec23da65c18da7967df795",
       "sku_code": "DA20FU230-D"
     },
     {
       "rel_path": "паспорт изделия/DA20FU230-DS — паспорт (RU).pdf",
-      "sha256": "f487968bf1719c0d9e0919c8b7e072daf0768ee6c50d5384eb2aa5316db4edbc",
+      "sha256": "bffaba3ecec1a92c1eda531908cea7a751312abb861f79fbfa84920daaf73a44",
       "sku_code": "DA20FU230-DS"
     },
     {
       "rel_path": "паспорт изделия/DA20FU24-A — паспорт (RU).pdf",
-      "sha256": "364590295a7158c9bf9d74e8449680fed10534c1ef06976f063c1dbbc05ffa4c",
+      "sha256": "5fdbc726b9b6dc4373e3ca061c9347978777e568eef1e633c77c09013fc45c91",
       "sku_code": "DA20FU24-A"
     },
     {
       "rel_path": "паспорт изделия/DA20FU24-AS — паспорт (RU).pdf",
-      "sha256": "945648419ac676a2888b875f114ea827dadb78425fe90be96e557bf36ea4fe6e",
+      "sha256": "f5a21483f83cd14946dbe3591fb4d97795b8b4a186aa1f3dbc52d974a6d37098",
       "sku_code": "DA20FU24-AS"
     },
     {
       "rel_path": "паспорт изделия/DA20FU24-D — паспорт (RU).pdf",
-      "sha256": "878c283b84663373436687de6f6e75953c2becbcb2159c8b8af3c6708d0b2d3c",
+      "sha256": "e7465938692fbb367c26fccbf7b19a2f8fc33785db147c05f5d130fcb72dddb0",
       "sku_code": "DA20FU24-D"
     },
     {
       "rel_path": "паспорт изделия/DA20FU24-DS — паспорт (RU).pdf",
-      "sha256": "8eedea7c95e5c1aeccbb90cbaf9eea4f4fc770b8f43c6e4a86f4a88d40d57553",
+      "sha256": "82cf8abc9fdb2ef4da683bbb78342e226f738f91c43f673b5b4eaf1b94d3ce4b",
       "sku_code": "DA20FU24-DS"
     },
     {
@@ -334,22 +334,22 @@
     },
     {
       "rel_path": "паспорт изделия/DA3FU230-D — паспорт (RU).pdf",
-      "sha256": "253749cd0afbdced548e91f15be476f9d8a80928146ac3780c86226aee7ea00a",
+      "sha256": "7f2cbad980e4f5d08ab4a546b15d595df7aca6f4950bd960e2ae9b0cfb61a345",
       "sku_code": "DA3FU230-D"
     },
     {
       "rel_path": "паспорт изделия/DA3FU230-DS — паспорт (RU).pdf",
-      "sha256": "32066a70d34bbc9b7d19027fac62bf16279e6cd9094af833060d9281ae1e4b2e",
+      "sha256": "ec6ae1365e5d6baae09be09b847b9de3f199eecfb05006da53cb57663a11c77c",
       "sku_code": "DA3FU230-DS"
     },
     {
       "rel_path": "паспорт изделия/DA3FU24-D — паспорт (RU).pdf",
-      "sha256": "2384965d8b2175e9311d96fbf39fac1132a74dce2a0d9ee18c26d7071c21692d",
+      "sha256": "c4c8fabdec49247170fe235ef6f01f44f338d758c1a231fab23fba7a8c62102e",
       "sku_code": "DA3FU24-D"
     },
     {
       "rel_path": "паспорт изделия/DA3FU24-DS — паспорт (RU).pdf",
-      "sha256": "ff3b1510fff296e6d7b32c47d227fa7953362cdfe30eb4e02e5582e784e1209a",
+      "sha256": "9d61a45f86eed407bf5ed41952e596c733de48c960dd448993f94ce5070a3eb2",
       "sku_code": "DA3FU24-DS"
     },
     {
@@ -394,32 +394,32 @@
     },
     {
       "rel_path": "паспорт изделия/DA5FU230-D — паспорт (RU).pdf",
-      "sha256": "563f584f4bf2f3cc2d1901f0159fdb2bcc4f34f2e1026b62f98aa653bed2fbf3",
+      "sha256": "000f286132cc6a77885acdc1563cd179d7cde9b881f6f28c2f849316ae304f69",
       "sku_code": "DA5FU230-D"
     },
     {
       "rel_path": "паспорт изделия/DA5FU230-DS — паспорт (RU).pdf",
-      "sha256": "7edf1532165202b3a66d322315c09d8e6f3b3acb1cdf15d894a2a818ae40ae73",
+      "sha256": "bc86634bb1222b2d1cac86bfb2b24c7861944072b92d618a06066cf47a047150",
       "sku_code": "DA5FU230-DS"
     },
     {
       "rel_path": "паспорт изделия/DA5FU24-A — паспорт (RU).pdf",
-      "sha256": "e989d86f1b294f947f6c1bb30e3f40f14d8bccccdc13c00ea6ddd75452894ac9",
+      "sha256": "63e3b3110f35028f8e9b91ebd55593cae671d7867063de1f3336eed35865aa47",
       "sku_code": "DA5FU24-A"
     },
     {
       "rel_path": "паспорт изделия/DA5FU24-AS — паспорт (RU).pdf",
-      "sha256": "71a98338a39a9c31b8628a92697198d6c6928a3fcb012de52c53bf9aee58c5e4",
+      "sha256": "a801f2074b81cf09cf2ce3f60ad2efe0a1492fd50b24bd5ffc16103756e40379",
       "sku_code": "DA5FU24-AS"
     },
     {
       "rel_path": "паспорт изделия/DA5FU24-D — паспорт (RU).pdf",
-      "sha256": "f0e4d76cf45360ac29fd89741479e81744f7d81d793422cbc9a525c9a2abb829",
+      "sha256": "cca0641e63c3b55695227a95cde353d5891d38a65e973e12e5d35e2ba5ae3f6d",
       "sku_code": "DA5FU24-D"
     },
     {
       "rel_path": "паспорт изделия/DA5FU24-DS — паспорт (RU).pdf",
-      "sha256": "2aade1a056aca60a54e8582296d22c2f750eef32abe33fec682a544ec049cfb1",
+      "sha256": "e2f26c4829fb08d37d55a5723e1929078ca254f6e04b0822927addfe3e11a7ea",
       "sku_code": "DA5FU24-DS"
     },
     {
@@ -3854,12 +3854,12 @@
     },
     {
       "rel_path": "паспорт изделия/SA7MU230-DS — паспорт (RU).pdf",
-      "sha256": "1b8b58f205872aaa158e59c552c763834b960bde3b6adbe69deea067dd11c293",
+      "sha256": "3753949c5f26d2c0813fa0c011e1a04fa137b39754ae12b5bdf6fe7efa6deb0f",
       "sku_code": "SA7MU230-DS"
     },
     {
       "rel_path": "паспорт изделия/SA7MU24-DS — паспорт (RU).pdf",
-      "sha256": "a7f243cb334f1c86124a662d8a0123bd6142215907d83c9d9380b721ecb5761e",
+      "sha256": "69277528f0f76d98a484ecb56d1f5572509ec9f34c9e2d78440407a8475455ff",
       "sku_code": "SA7MU24-DS"
     }
   ]

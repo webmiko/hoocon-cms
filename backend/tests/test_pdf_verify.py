@@ -682,16 +682,20 @@ def test_allowlist_is_sha256_pinned_and_rejects_disallowed_fields(tmp_path: Path
 
 
 def test_committed_allowlist_and_instructions_manifest_group_counts() -> None:
-    """Committed legacy allowlist and instructions manifest pin exact expected group sizes."""
+    """Committed legacy allowlist pins exact group sizes; rebuilt audit H-2 passports stay out."""
+    raw_allowlist = json.loads(DEFAULT_ALLOWLIST_PATH.read_text(encoding="utf-8"))
+    assert "H-2" not in raw_allowlist["groups"]
+    assert all(entry["group"] != "H-2" for entry in raw_allowlist["entries"])
+
     entries = load_allowlist(DEFAULT_ALLOWLIST_PATH)
     by_group: dict[str, int] = {}
     for entry in entries.values():
         by_group[entry.group] = by_group.get(entry.group, 0) + 1
     assert by_group == {
-        "H-2": 30,
         "legacy-sa-power": 6,
         "legacy-h81-catalog-vs-manual": 576,
     }
+    assert len(entries) == 582
 
     instr = load_instructions_manifest(DEFAULT_INSTRUCTIONS_MANIFEST_PATH)
     assert len(instr) == 51
