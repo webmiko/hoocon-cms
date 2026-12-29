@@ -4,8 +4,8 @@
 From repo root::
 
     python3 scripts/passport-generator/render_h81_passports.py
-    python3 scripts/passport-generator/render_h81_passports.py --pdf
-    python3 scripts/passport-generator/render_h81_passports.py --pdf --limit 4
+    python3 scripts/passport-generator/render_h81_passports.py --pdf --out-dir /tmp/h81-pdfs --limit 4
+    python3 scripts/passport-generator/render_h81_passports.py --pdf --write-live
 """
 
 from __future__ import annotations
@@ -19,10 +19,9 @@ _SCRIPT_DIR = Path(__file__).resolve().parent
 if str(_SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(_SCRIPT_DIR))
 
-from manuals_paths import instruction_pdf_root, manuals_ru_root  # noqa: E402
+from manuals_paths import manuals_ru_root  # noqa: E402
 
 ROOT = manuals_ru_root()
-PDF_DIR = instruction_pdf_root() / "паспорт изделия"
 
 from passport_h81 import (  # noqa: E402
     all_h81_specs,
@@ -159,34 +158,41 @@ def write_html(*, limit: int | None = None, ctrl: str | None = None) -> list[Pat
     return paths
 
 
-def write_pdfs(html_paths: list[Path], *, workers: int = 1) -> int:
-    """Export ``SKU — паспорт (RU).pdf`` into ``_инструкции-pdf/паспорт изделия``.
+def write_pdfs(
+    html_paths: list[Path],
+    *,
+    out_dir: Path | None = None,
+    write_live: bool = False,
+    workers: int = 1,
+) -> int:
+    """Export ``SKU — паспорт (RU).pdf`` via ``print_passport_pdfs.mjs``.
 
-    Printing uses the repository's Node.js Playwright dependency through
-    ``print_passport_pdfs.mjs``; Python Playwright is not required.
+    Refuses to overwrite live ``_инструкции-pdf/паспорт изделия`` unless
+    ``out_dir`` (outside the live root) or ``write_live=True`` is specified.
     ``workers`` reserved for future parallel browsers; currently sequential.
     """
     del workers
     if not html_paths:
         return 0
+    if out_dir is None and not write_live:
+        raise SystemExit("refusing to overwrite live PDFs: pass --out-dir DIR or --write-live")
     print_script = Path(__file__).with_name("print_passport_pdfs.mjs")
     skus = [path.stem.upper() for path in html_paths]
     html_root = html_paths[0].parent.parent
-    completed = subprocess.run(
-        [
-            "node",
-            str(print_script),
-            "--html-root",
-            str(html_root),
-            "--out-dir",
-            str(PDF_DIR),
-            *skus,
-        ],
-        check=False,
-    )
+    cmd = [
+        "node",
+        str(print_script),
+        "--html-root",
+        str(html_root),
+    ]
+    if out_dir is not None:
+        cmd.extend(["--out-dir", str(out_dir)])
+    if write_live:
+        cmd.append("--write-live")
+    cmd.extend(skus)
+    completed = subprocess.run(cmd, check=False)
     if completed.returncode != 0:
-        print("pdf export failed")
-        return 0
+        raise SystemExit(completed.returncode)
     return len(skus)
 
 
@@ -197,7 +203,18 @@ def main() -> None:
     parser.add_argument(
         "--pdf",
         action="store_true",
-        help="Также выгрузить PDF в _инструкции-pdf/паспорт изделия/",
+        help="Также выгрузить PDF (требует --out-dir DIR или --write-live)",
+    )
+    parser.add_argument(
+        "--out-dir",
+        type=Path,
+        default=None,
+        help="Каталог для выгрузки PDF (безопасный staging вне _инструкции-pdf)",
+    )
+    parser.add_argument(
+        "--write-live",
+        action="store_true",
+        help="Разрешить запись PDF напрямую в живой _инструкции-pdf/паспорт изделия/",
     )
     parser.add_argument(
         "--limit",
@@ -223,6 +240,8 @@ def main() -> None:
         help="Только исполнения с данным суффиксом (A без AS и т.д.)",
     )
     args = parser.parse_args()
+    if args.pdf and args.out_dir is None and not args.write_live:
+        parser.error("--pdf requires --out-dir DIR or explicit --write-live")
     total = len(published_h81_sku_codes())
     print(f"H8101/H8102 SKUs in matrix: {total}")
     if args.constructor:
@@ -234,7 +253,12 @@ def main() -> None:
     elif args.ctrl:
         write_constructor_templates(ctrl=args.ctrl)
     if args.pdf:
-        write_pdfs(paths, workers=args.workers)
+        write_pdfs(
+            paths,
+            out_dir=args.out_dir,
+            write_live=args.write_live,
+            workers=args.workers,
+        )
 
 
 if __name__ == "__main__":
