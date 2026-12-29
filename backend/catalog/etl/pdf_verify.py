@@ -30,6 +30,7 @@ attached as a public ``ProductFile``:
 from __future__ import annotations
 
 import ctypes
+import errno
 import hashlib
 import json
 import logging
@@ -76,7 +77,7 @@ DEFAULT_PASSPORTS_MANIFEST_PATH: Final[Path] = (
 VERIFY_MANIFEST_FILENAME: Final[str] = ".verify-manifest.json"
 MANUAL_SUBDIRS: Final[tuple[str, ...]] = ("RU", "EN", PASSPORT_SUBDIR)
 ALLOWLISTABLE_FIELDS: Final[frozenset[str]] = frozenset({"running_time", "power"})
-PASSPORT_MIN_PAGES: Final[int] = 2
+PASSPORT_MIN_PAGES: Final[int] = 4
 PASSPORT_MAX_PAGES: Final[int] = 5
 MAX_H81_CATALOG_BYTES: Final[int] = 100 * 1024 * 1024
 _SAFE_URI_PREFIXES: Final[tuple[str, ...]] = ("http://", "https://", "mailto:")
@@ -782,31 +783,41 @@ def _safe_read_limited_with_stat(
     *,
     max_bytes: int,
 ) -> tuple[bytes | None, int | None, FieldIssue | None]:
-    """Read a regular non-symlink file enforcing ``max_bytes`` BEFORE loading into RAM."""
+    """Read a regular non-symlink file enforcing ``max_bytes`` atomically via ``O_NOFOLLOW``."""
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
     try:
-        st = path.lstat()
+        fd = os.open(path, flags)
     except OSError as exc:
-        return None, None, FieldIssue("pdf_parse_error", "readable file", type(exc).__name__, f"ошибка stat: {exc}")
-    if stat.S_ISLNK(st.st_mode):
-        return None, None, FieldIssue("symlink", "regular file", "symlink", "симлинки в папке PDF запрещены")
-    if not stat.S_ISREG(st.st_mode):
-        return None, None, FieldIssue("pdf_parse_error", "regular file", oct(st.st_mode), "ожидался обычный файл")
-    if st.st_size > max_bytes:
+        if exc.errno == errno.ELOOP:
+            return None, None, FieldIssue("symlink", "regular file", "symlink", "симлинки в папке PDF запрещены")
         return (
             None,
             None,
-            FieldIssue(
-                "oversize_pdf",
-                f"<= {max_bytes}",
-                str(st.st_size),
-                f"размер {st.st_size} байт превышает лимит {max_bytes}",
-            ),
+            FieldIssue("pdf_parse_error", "readable file", type(exc).__name__, f"ошибка открытия: {exc}"),
         )
     try:
-        with path.open("rb") as fh:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            return None, None, FieldIssue("pdf_parse_error", "regular file", oct(st.st_mode), "ожидался обычный файл")
+        if st.st_size > max_bytes:
+            return (
+                None,
+                None,
+                FieldIssue(
+                    "oversize_pdf",
+                    f"<= {max_bytes}",
+                    str(st.st_size),
+                    f"размер {st.st_size} байт превышает лимит {max_bytes}",
+                ),
+            )
+        with os.fdopen(fd, "rb") as fh:
+            fd = -1
             data = fh.read(max_bytes + 1)
     except OSError as exc:
         return None, None, FieldIssue("pdf_parse_error", "readable file", type(exc).__name__, f"ошибка чтения: {exc}")
+    finally:
+        if fd >= 0:
+            os.close(fd)
     if len(data) > max_bytes:
         return (
             None,
@@ -2403,7 +2414,9 @@ def _run_directory_verification(
     if series not in VALID_SERIES_CHOICES:
         raise ValueError(f"Unsupported series {series!r}; expected one of {VALID_SERIES_CHOICES}")
     if series == "h81":
-        return verify_h81_catalog_pdf(), {}
+        if stage_dir is not None or shadow_dir is not None:
+            raise ValueError("--stage-dir / shadow_dir is not supported for --series h81")
+        return verify_h81_catalog_pdf(instructions_manifest_path=instructions_manifest_path), {}
     if not manuals_dir.is_dir():
         raise ValueError(f"Manuals directory not found: {manuals_dir}")
     root = manuals_dir.resolve()
@@ -2620,7 +2633,9 @@ def verify_manuals_from_manifest(
     if series not in VALID_SERIES_CHOICES:
         raise ValueError(f"Unsupported series {series!r}; expected one of {VALID_SERIES_CHOICES}")
     if series == "h81":
-        return verify_h81_catalog_pdf(), {}
+        if shadow_dir is not None:
+            raise ValueError("shadow_dir is not supported for --series h81")
+        return verify_h81_catalog_pdf(instructions_manifest_path=instructions_manifest_path), {}
     if not manuals_dir.is_dir():
         raise ValueError(f"Manuals directory not found: {manuals_dir}")
     root = manuals_dir.resolve()

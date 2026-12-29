@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from django.core.management.base import BaseCommand, CommandError
-from django.db import connection
+from django.db import connection, transaction
 
 from catalog.etl.h81_catalog_media import apply_h81_instruction_pdfs
 from catalog.etl.manual_pdfs import (
@@ -152,7 +152,7 @@ class Command(BaseCommand):
         self.stdout.write(report.format_human())
 
     def handle(self, *args: Any, **options: Any) -> None:
-        """Verify PDFs (fail-closed), stage verified bytes, then attach under DB lock."""
+        """Verify PDFs (fail-closed) and attach sha256-pinned bytes under DB lock."""
         dry_run = bool(options["dry_run"])
         strict = bool(options.get("strict"))
         verify_only = bool(options.get("verify_only"))
@@ -243,37 +243,46 @@ class Command(BaseCommand):
                 if verify_only:
                     return
 
-                if series in {"all", "dafu"} and not options["skip_category"]:
-                    cat = ensure_dafu_spring_category(dry_run=dry_run)
-                    self.stdout.write(
-                        f"{prefix}DAFU category → {cat['category']}: moved={cat['moved']} already={cat['already']}",
-                    )
+                verified_sha256 = {item.rel_path: item.sha256 for item in report.publishable_results()}
+                series_handlers = (
+                    ("dafu", "DAFU", attach_dafu_manuals),
+                    ("safu", "SAFU", attach_safu_manuals),
+                    ("safqu", "SAFQU", attach_safqu_manuals),
+                    ("dafqu", "DAFQU", attach_dafqu_manuals),
+                    ("damu", "DAMU", attach_damu_manuals),
+                    ("damqu", "DAMQU", attach_damqu_manuals),
+                    ("samu", "SAMU", attach_samu_manuals),
+                    ("hvd", "HVD", attach_hvd_manuals),
+                    ("hva", "HVA", attach_hva_manuals),
+                    ("br", "BR", attach_br_adapter_manuals),
+                    ("passport", "PASSPORT", attach_product_passports),
+                )
 
                 summaries: list[tuple[str, dict[str, Any]]] = []
-                if series in {"all", "dafu"}:
-                    summaries.append(("DAFU", attach_dafu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "safu"}:
-                    summaries.append(("SAFU", attach_safu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "safqu"}:
-                    summaries.append(("SAFQU", attach_safqu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "dafqu"}:
-                    summaries.append(("DAFQU", attach_dafqu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "damu"}:
-                    summaries.append(("DAMU", attach_damu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "damqu"}:
-                    summaries.append(("DAMQU", attach_damqu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "samu"}:
-                    summaries.append(("SAMU", attach_samu_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "hvd"}:
-                    summaries.append(("HVD", attach_hvd_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "hva"}:
-                    summaries.append(("HVA", attach_hva_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "br"}:
-                    summaries.append(("BR", attach_br_adapter_manuals(verified_dir, dry_run=dry_run)))
-                if series in {"all", "passport"}:
-                    summaries.append(
-                        ("PASSPORT", attach_product_passports(verified_dir, dry_run=dry_run)),
-                    )
+                try:
+                    with transaction.atomic():
+                        if series in {"all", "dafu"} and not options["skip_category"]:
+                            cat = ensure_dafu_spring_category(dry_run=dry_run)
+                            self.stdout.write(
+                                f"{prefix}DAFU category → {cat['category']}: "
+                                f"moved={cat['moved']} already={cat['already']}",
+                            )
+                        for key, label, attach_fn in series_handlers:
+                            if series in {"all", key}:
+                                summaries.append(
+                                    (
+                                        label,
+                                        attach_fn(
+                                            verified_dir,
+                                            dry_run=dry_run,
+                                            expected_sha256=verified_sha256,
+                                        ),
+                                    ),
+                                )
+                        if dry_run:
+                            transaction.set_rollback(True)
+                except ValueError as exc:
+                    raise CommandError(f"PDF attach failed (fail-closed): {exc}") from exc
 
         for label, summary in summaries:
             self.stdout.write(

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "description": "SHA256-pinned legacy passport discrepancies acknowledged during audit M-4 so existing PDFs do not halt the pipeline until rebuilt. Any modified file changes sha256 and must pass strict canonical ТТХ verification.",
   "groups": {
-    "legacy-sa-power": "Legacy SA10FU/SA15MU passport power differs from RU manual canon; awaiting rebuild in H-2",
+    "legacy-sa-power": "Legacy SA10FU/SA15MU passport PDFs predate generator power fix; awaiting PDF rebuild & manifest re-pin",
     "legacy-h81-catalog-vs-manual": "H8101/H8102 passports follow RU instruction PDF (0.5 W hold, <90 s DN32-50) vs 2026 catalog in h81_kits.py"
   },
   "entries": [

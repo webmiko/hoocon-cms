@@ -102,13 +102,15 @@ def make_actuator_passport(
     power_work: str,
     power_hold: str,
 ) -> bytes:
-    """Render a 2-page GOST-style actuator passport matching real layout."""
+    """Render a 4-page GOST-style actuator passport matching real layout."""
     p1 = [
+        "hoocon.ru · лист 1/4",
         "ПАСПОРТ ИЗДЕЛИЯ",
         f"Электропривод Hoocon {cover_sku or sku}",
         f"Номинальное напряжение: {voltage}",
     ]
     p2 = [
+        "hoocon.ru · лист 2/4",
         "ОСНОВНЫЕ ТЕХНИЧЕСКИЕ ХАРАКТЕРИСТИКИ",
         f"Крутящий момент: {torque_nm} Нм",
         f"Площадь обслуживаемой заслонки до {damper_area} м²",
@@ -120,7 +122,18 @@ def make_actuator_passport(
         f"{power_hold} в режиме удержания",
         "Сечение кабеля 0,5 мм²",
     ]
-    return make_pdf_bytes([p1, p2])
+    p3 = [
+        "hoocon.ru · лист 3/4",
+        "Габаритные размеры привода (мм)",
+        "Монтажная схема",
+    ]
+    p4 = [
+        "hoocon.ru · лист 4/4",
+        "Комплектность",
+        f"Электропривод {sku} — 1 шт.",
+        "Свидетельство о приёмке",
+    ]
+    return make_pdf_bytes([p1, p2, p3, p4])
 
 
 def make_h81_passport(
@@ -135,13 +148,15 @@ def make_h81_passport(
     power_work: str,
     power_hold: str,
 ) -> bytes:
-    """Render a 2-page H81 ball-valve kit passport matching real layout."""
+    """Render a 4-page H81 ball-valve kit passport matching real layout."""
     p1 = [
+        "hoocon.ru · лист 1/4",
         "ПАСПОРТ ИЗДЕЛИЯ",
         f"Шаровой кран с электроприводом Hoocon {sku}",
         f"Номинальное напряжение: {voltage}",
     ]
     p2 = [
+        "hoocon.ru · лист 2/4",
         "ОСНОВНЫЕ ТЕХНИЧЕСКИЕ ХАРАКТЕРИСТИКИ",
         f"Условный проход DN {dn}",
         f"Пропускная способность Kvs {kvs}",
@@ -154,7 +169,18 @@ def make_h81_passport(
         f"{power_hold} в режиме удержания",
         "Сечение кабеля 0,5 мм²",
     ]
-    return make_pdf_bytes([p1, p2])
+    p3 = [
+        "hoocon.ru · лист 3/4",
+        "Габаритные размеры (мм)",
+        "Электрическая схема",
+    ]
+    p4 = [
+        "hoocon.ru · лист 4/4",
+        "Комплектность",
+        f"Комплект {sku} — 1 шт.",
+        "Свидетельство о приёмке",
+    ]
+    return make_pdf_bytes([p1, p2, p3, p4])
 
 
 def _scaffold_dirs(tmp_path: Path) -> Path:
@@ -1057,3 +1083,502 @@ def test_attach_manual_pdfs_command_publishes_valid_and_blocks_bad_batch(
     pf = ProductFile.objects.get(sku=sku_ok)
     assert pf.title == "Паспорт DA8MU24-A"
     assert pf.is_published is True
+
+
+def test_truncated_two_page_passport_fails_closed() -> None:
+    """M-6 regression: truncated 2-page passports (with or without 'лист 1/4') cannot bypass structure checks."""
+    rel = "паспорт изделия/DA8MU24-A — паспорт (RU).pdf"
+    p1_footer = [
+        "hoocon.ru · лист 1/4",
+        "ПАСПОРТ ИЗДЕЛИЯ",
+        "Электропривод Hoocon DA8MU24-A",
+        "Номинальное напряжение: AC/DC 24 В, 50/60 Гц",
+    ]
+    p2_footer = [
+        "hoocon.ru · лист 2/4",
+        "Крутящий момент: 8 Нм",
+        "Площадь обслуживаемой заслонки до 0,8 м²",
+        "Время поворота: < 55 с (95°)",
+        "Напряжение питания: AC/DC 24 В, 50/60 Гц",
+        "Степень защиты корпуса IP44",
+        "Потребляемая мощность",
+        "4,5 Вт при номинальном крутящем моменте",
+        "1 Вт в режиме удержания",
+        "Сечение кабеля 0,5 мм²",
+    ]
+    for pages in ([p1_footer, p2_footer], [p1_footer[1:], p2_footer[1:]]):
+        res = verify_passport_bytes("DA8MU24-A", make_pdf_bytes(pages), rel_path=rel)
+        assert res.status == "error"
+        assert res.issues[0].field == "pdf_parse_error"
+
+
+def test_safe_read_rejects_symlink_via_o_nofollow_and_non_regular_fifo(tmp_path: Path) -> None:
+    """H-2 regression: _safe_read_limited_with_stat uses O_NOFOLLOW|O_NONBLOCK (rejects symlinks and FIFOs)."""
+    import os
+
+    from catalog.etl.pdf_verify import _safe_read_limited_with_stat
+
+    real_file = tmp_path / "real.pdf"
+    real_file.write_bytes(b"%PDF-1.4\n")
+    sym = tmp_path / "sym.pdf"
+    sym.symlink_to(real_file)
+
+    data, mtime, issue = _safe_read_limited_with_stat(sym, max_bytes=1024)
+    assert data is None and mtime is None
+    assert issue is not None and issue.field == "symlink"
+
+    fifo = tmp_path / "pipe.pdf"
+    os.mkfifo(fifo)
+    data_f, mtime_f, issue_f = _safe_read_limited_with_stat(fifo, max_bytes=1024)
+    assert data_f is None and mtime_f is None
+    assert issue_f is not None and issue_f.field == "pdf_parse_error"
+
+
+@pytest.mark.django_db
+def test_attach_manual_pdfs_blocks_toctou_file_swap_after_verify(
+    tmp_path: Path,
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """H-2 regression: swapping a live PDF after verify fails closed and rolls back DB."""
+    from catalog.management.commands import attach_manual_pdfs as attach_cmd
+
+    settings.MEDIA_ROOT = str(tmp_path / "media")
+    cat = Category.objects.create(slug="air-actuators-toctou", name="Приводы")
+    prod = Product.objects.create(category=cat, slug="damu-8-toctou", name="Hoocon DAMU 8 Нм")
+    SKU.objects.create(
+        product=prod,
+        sku_code="DA8MU24-A",
+        name="DA8MU24-A",
+        slug="da8mu24-a-toctou",
+        is_published=True,
+    )
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    valid_da8 = make_actuator_passport(
+        sku="DA8MU24-A",
+        voltage="AC/DC 24 В, 50/60 Гц",
+        torque_nm=8,
+        damper_area="0,8",
+        running_time="< 55 с (95°)",
+        ip_rating="IP44",
+        power_work="4,5 Вт",
+        power_hold="1 Вт",
+    )
+    pdf_path = manuals / "паспорт изделия" / "DA8MU24-A — паспорт (RU).pdf"
+    pdf_path.write_bytes(valid_da8)
+    passports_manifest = tmp_path / "passports.json"
+    passports_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "entries": [
+                    {
+                        "rel_path": "паспорт изделия/DA8MU24-A — паспорт (RU).pdf",
+                        "sha256": hashlib.sha256(valid_da8).hexdigest(),
+                        "sku_code": "DA8MU24-A",
+                    },
+                ],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    orig_attach = attach_cmd.attach_product_passports
+
+    def _swap_then_attach(*args, **kwargs):
+        # Simulate Yandex.Disk / concurrent rsync replacing the file after verify finished.
+        pdf_path.write_bytes(b"%PDF-1.4\n%tampered-after-verify\n")
+        return orig_attach(*args, **kwargs)
+
+    monkeypatch.setattr(attach_cmd, "attach_product_passports", _swap_then_attach)
+
+    with pytest.raises(CommandError, match="TOCTOU sha256 mismatch"):
+        call_command(
+            "attach_manual_pdfs",
+            "--dir",
+            str(manuals),
+            "--series",
+            "passport",
+            "--skip-category",
+            "--passports-manifest",
+            str(passports_manifest),
+        )
+    assert ProductFile.objects.count() == 0
+
+
+def test_verify_manual_pdfs_h81_honors_custom_instructions_manifest_and_rejects_stage_dir(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """M-4 regression: --series h81 forwards --instructions-manifest in both verify paths and rejects --stage-dir."""
+    from catalog.etl import h81_catalog_media
+
+    h81_pdf = tmp_path / "h81.pdf"
+    h81_bytes = make_pdf_bytes([[f"H81 page {i}"] for i in range(1, 26)])
+    h81_pdf.write_bytes(h81_bytes)
+    monkeypatch.setattr(h81_catalog_media, "find_h81_catalog_pdf", lambda pdf_path=None: h81_pdf)
+
+    good_manifest = tmp_path / "good-instr.json"
+    good_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "h81_catalog_sha256": hashlib.sha256(h81_bytes).hexdigest(),
+                "entries": [],
+            },
+        ),
+        encoding="utf-8",
+    )
+    bad_manifest = tmp_path / "bad-instr.json"
+    bad_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "h81_catalog_sha256": "0" * 64,
+                "entries": [],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    # Custom manifest with matching sha256 passes via CLI and via verify_manuals_from_manifest.
+    call_command(
+        "verify_manual_pdfs",
+        "--dir",
+        str(tmp_path),
+        "--series",
+        "h81",
+        "--instructions-manifest",
+        str(good_manifest),
+    )
+    m_rep, _ = verify_manuals_from_manifest(
+        tmp_path,
+        tmp_path / "unused.json",
+        instructions_manifest_path=good_manifest,
+        series="h81",
+    )
+    assert m_rep.ok, m_rep.format_human()
+
+    # Custom manifest with mismatched sha256 fails closed.
+    with pytest.raises(CommandError, match="errors=1"):
+        call_command(
+            "verify_manual_pdfs",
+            "--dir",
+            str(tmp_path),
+            "--series",
+            "h81",
+            "--instructions-manifest",
+            str(bad_manifest),
+        )
+    m_bad, _ = verify_manuals_from_manifest(
+        tmp_path,
+        tmp_path / "unused.json",
+        instructions_manifest_path=bad_manifest,
+        series="h81",
+    )
+    assert not m_bad.ok
+
+    # --series h81 --stage-dir fails explicitly instead of silently ignoring --stage-dir.
+    with pytest.raises(CommandError, match="--stage-dir"):
+        call_command(
+            "verify_manual_pdfs",
+            "--dir",
+            str(tmp_path),
+            "--series",
+            "h81",
+            "--instructions-manifest",
+            str(good_manifest),
+            "--stage-dir",
+            str(tmp_path / "stage"),
+        )
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("series", "rel_path", "sku_code", "handler_attr"),
+    [
+        ("dafu", "RU/DA10FU-D_DS.pdf", "DA10FU24-D", "attach_dafu_manuals"),
+        ("safu", "RU/SA10FU-DS_DST.pdf", "SA10FU24-DS", "attach_safu_manuals"),
+        ("safqu", "RU/SA10FQU-DS_DST.pdf", "SA10FQU24-DS", "attach_safqu_manuals"),
+        ("dafqu", "RU/DA10FQU-D_DS.pdf", "DA10FQU24-D", "attach_dafqu_manuals"),
+        ("damu", "RU/DA2MU-A_AS.pdf", "DA2MU24-A", "attach_damu_manuals"),
+        ("damqu", "RU/DA5MQU-A_AS.pdf", "DA5MQU24-A", "attach_damqu_manuals"),
+        ("samu", "RU/SA10MU-DS.pdf", "SA10MU24-DS", "attach_samu_manuals"),
+        ("hvd", "RU/HVD-10F-S_ST.pdf", "HVD24S-10F", "attach_hvd_manuals"),
+        ("hva", "RU/HVA-10.pdf", "HVA24-10", "attach_hva_manuals"),
+        ("br", "RU/Техничка на кронштейн.pdf", "BR-M", "attach_br_adapter_manuals"),
+    ],
+)
+def test_attach_manual_pdfs_blocks_toctou_swap_for_instructions_and_br(
+    tmp_path: Path,
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+    series: str,
+    rel_path: str,
+    sku_code: str,
+    handler_attr: str,
+) -> None:
+    """R-4/С-3 regression: TOCTOU sha256 verification guards every instruction and BR series handler."""
+    from catalog.management.commands import attach_manual_pdfs as attach_cmd
+
+    settings.MEDIA_ROOT = str(tmp_path / "media")
+    cat = Category.objects.create(slug=f"cat-{series}-toctou", name="Приводы")
+    prod = Product.objects.create(category=cat, slug=f"prod-{series}-toctou", name=f"Hoocon {series}")
+    SKU.objects.create(
+        product=prod,
+        sku_code=sku_code,
+        name=sku_code,
+        slug=f"{sku_code.lower()}-toctou",
+        is_published=True,
+    )
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    pdf_bytes = make_pdf_bytes([[f"Hoocon {sku_code} instruction"]])
+    pdf_path = manuals / rel_path
+    pdf_path.write_bytes(pdf_bytes)
+    instr_manifest = tmp_path / "instructions.json"
+    instr_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "h81_catalog_sha256": "0" * 64,
+                "entries": [
+                    {
+                        "rel_path": rel_path,
+                        "sha256": hashlib.sha256(pdf_bytes).hexdigest(),
+                        "series": series,
+                        "kind": "br" if series == "br" else "actuator",
+                    },
+                ],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    orig_handler = getattr(attach_cmd, handler_attr)
+
+    def _swap_then_attach(*args, **kwargs):
+        pdf_path.write_bytes(b"%PDF-1.4\n%tampered-manual-after-verify\n")
+        return orig_handler(*args, **kwargs)
+
+    monkeypatch.setattr(attach_cmd, handler_attr, _swap_then_attach)
+
+    with pytest.raises(CommandError, match="TOCTOU sha256 mismatch"):
+        call_command(
+            "attach_manual_pdfs",
+            "--dir",
+            str(manuals),
+            "--series",
+            series,
+            "--skip-category",
+            "--instructions-manifest",
+            str(instr_manifest),
+        )
+    assert ProductFile.objects.count() == 0
+
+
+@pytest.mark.django_db
+def test_attach_manual_pdfs_forwards_expected_sha256_to_all_11_series(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """R-4 regression: every attach_* handler in attach_manual_pdfs receives verified expected_sha256."""
+    from catalog.management.commands import attach_manual_pdfs as attach_cmd
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    da8 = make_actuator_passport(
+        sku="DA8MU24-A",
+        voltage="AC/DC 24 В, 50/60 Гц",
+        torque_nm=8,
+        damper_area="0,8",
+        running_time="< 55 с (95°)",
+        ip_rating="IP44",
+        power_work="4,5 Вт",
+        power_hold="1 Вт",
+    )
+    rel = "паспорт изделия/DA8MU24-A — паспорт (RU).pdf"
+    (manuals / rel).write_bytes(da8)
+    expected_map = {rel: hashlib.sha256(da8).hexdigest()}
+    passports_manifest = tmp_path / "passports.json"
+    passports_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "entries": [{"rel_path": rel, "sha256": expected_map[rel], "sku_code": "DA8MU24-A"}],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    handler_names = (
+        "attach_dafu_manuals",
+        "attach_safu_manuals",
+        "attach_safqu_manuals",
+        "attach_dafqu_manuals",
+        "attach_damu_manuals",
+        "attach_damqu_manuals",
+        "attach_samu_manuals",
+        "attach_hvd_manuals",
+        "attach_hva_manuals",
+        "attach_br_adapter_manuals",
+        "attach_product_passports",
+    )
+    seen: dict[str, dict[str, str] | None] = {}
+    empty_summary = {"manuals": 0, "created": 0, "updated": 0, "skipped": 0, "by_sku": {}, "warnings": []}
+
+    for name in handler_names:
+
+        def _spy(_dir, *, dry_run=False, expected_sha256=None, _name=name):
+            seen[_name] = dict(expected_sha256) if expected_sha256 is not None else None
+            return dict(empty_summary)
+
+        monkeypatch.setattr(attach_cmd, name, _spy)
+
+    call_command(
+        "attach_manual_pdfs",
+        "--dir",
+        str(manuals),
+        "--series",
+        "all",
+        "--skip-category",
+        "--passports-manifest",
+        str(passports_manifest),
+    )
+    assert set(seen.keys()) == set(handler_names)
+    for name in handler_names:
+        assert seen[name] == expected_map, f"{name} did not receive expected_sha256"
+
+
+@pytest.mark.django_db
+def test_attach_manual_pdfs_rolls_back_first_series_when_second_fails_toctou(
+    tmp_path: Path,
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """С-3 regression: outer transaction.atomic rolls back earlier series if a later series fails TOCTOU."""
+    from catalog.management.commands import attach_manual_pdfs as attach_cmd
+
+    settings.MEDIA_ROOT = str(tmp_path / "media")
+    cat = Category.objects.create(slug="cat-rollback-toctou", name="Приводы")
+    prod = Product.objects.create(category=cat, slug="prod-rollback-toctou", name="Hoocon rollback")
+    SKU.objects.create(product=prod, sku_code="DA10FU24-D", name="DA10FU24-D", slug="da10fu24-d-rb", is_published=True)
+    SKU.objects.create(product=prod, sku_code="DA8MU24-A", name="DA8MU24-A", slug="da8mu24-a-rb", is_published=True)
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    instr_rel = "RU/DA10FU-D_DS.pdf"
+    instr_bytes = make_pdf_bytes([["Hoocon DA10FU instruction"]])
+    (manuals / instr_rel).write_bytes(instr_bytes)
+    instr_manifest = tmp_path / "instructions.json"
+    instr_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "h81_catalog_sha256": "0" * 64,
+                "entries": [
+                    {
+                        "rel_path": instr_rel,
+                        "sha256": hashlib.sha256(instr_bytes).hexdigest(),
+                        "series": "dafu",
+                        "kind": "actuator",
+                    },
+                ],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    pass_rel = "паспорт изделия/DA8MU24-A — паспорт (RU).pdf"
+    pass_bytes = make_actuator_passport(
+        sku="DA8MU24-A",
+        voltage="AC/DC 24 В, 50/60 Гц",
+        torque_nm=8,
+        damper_area="0,8",
+        running_time="< 55 с (95°)",
+        ip_rating="IP44",
+        power_work="4,5 Вт",
+        power_hold="1 Вт",
+    )
+    pass_path = manuals / pass_rel
+    pass_path.write_bytes(pass_bytes)
+    passports_manifest = tmp_path / "passports.json"
+    passports_manifest.write_text(
+        json.dumps(
+            {
+                "schema_version": 1,
+                "entries": [
+                    {
+                        "rel_path": pass_rel,
+                        "sha256": hashlib.sha256(pass_bytes).hexdigest(),
+                        "sku_code": "DA8MU24-A",
+                    },
+                ],
+            },
+        ),
+        encoding="utf-8",
+    )
+
+    orig_passports = attach_cmd.attach_product_passports
+
+    def _tamper_passport(*args, **kwargs):
+        assert ProductFile.objects.filter(sku__sku_code="DA10FU24-D").exists()
+        pass_path.write_bytes(b"%PDF-1.4\n%tampered-passport-in-second-series\n")
+        return orig_passports(*args, **kwargs)
+
+    monkeypatch.setattr(attach_cmd, "attach_product_passports", _tamper_passport)
+
+    with pytest.raises(CommandError, match="TOCTOU sha256 mismatch"):
+        call_command(
+            "attach_manual_pdfs",
+            "--dir",
+            str(manuals),
+            "--series",
+            "all",
+            "--skip-category",
+            "--instructions-manifest",
+            str(instr_manifest),
+            "--passports-manifest",
+            str(passports_manifest),
+        )
+    assert ProductFile.objects.count() == 0
+
+
+def test_read_verified_pdf_bytes_rejects_unverified_path_and_oversize(tmp_path: Path) -> None:
+    """С-2/С-3 regression: _read_verified_pdf_bytes rejects unpinned paths and oversize files."""
+    from catalog.etl.manual_pdfs import _read_verified_pdf_bytes
+    from catalog.validators import MAX_PRODUCT_FILE_SIZE_BYTES
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    extra = manuals / "RU" / "unverified.pdf"
+    extra.write_bytes(b"%PDF-1.4\n%small\n")
+    with pytest.raises(ValueError, match="Unverified PDF path outside verified set"):
+        _read_verified_pdf_bytes(extra, manuals_dir=manuals, expected_sha256={})
+
+    huge = manuals / "RU" / "huge.pdf"
+    with huge.open("wb") as fh:
+        fh.truncate(MAX_PRODUCT_FILE_SIZE_BYTES + 1)
+    with pytest.raises(ValueError, match="oversize PDF"):
+        _read_verified_pdf_bytes(huge, manuals_dir=manuals, expected_sha256=None)
+
+
+@pytest.mark.django_db
+def test_hv_extra_enrichment_rejects_malicious_hva_pdf_fail_closed(
+    tmp_path: Path,
+    settings,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """С-2 regression: enrich_hv_extra verifies HVA PDFs before attaching and blocks JS PDFs."""
+    from catalog.etl import series_copy_hv_extra
+
+    settings.MEDIA_ROOT = str(tmp_path / "media")
+    cat = Category.objects.create(slug="elektroprivody-vozdushnye-bez-pruzhinnogo-vozvrata", name="Воздух")
+    prod = Product.objects.create(category=cat, slug="hoocon-hva-5", name="Hoocon HVA-5")
+    SKU.objects.create(product=prod, sku_code="HVA24-5", name="HVA24-5", slug="hva24-5-c2", is_published=True)
+
+    manuals = _scaffold_dirs(tmp_path / "pdfs")
+    (manuals / "RU" / "hva-5.pdf").write_bytes(make_pdf_with_js_bytes())
+    monkeypatch.setattr(series_copy_hv_extra, "default_manuals_dir", lambda: manuals)
+
+    with pytest.raises(ValueError, match="HVA manual PDF verification failed"):
+        series_copy_hv_extra.apply_hv_extra_enrichment(dry_run=False)
+    assert ProductFile.objects.count() == 0
