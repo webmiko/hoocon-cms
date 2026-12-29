@@ -1,6 +1,6 @@
 [project]
 name = "hoocon-cms"
-version = "3.9.18"
+version = "3.9.19"
 description = "B2B CMS and catalog for Hoocon HVAC actuators (Django + DRF)"
 license = "Proprietary"
 authors = [{ name = "niko" }]
@@ -108,7 +108,7 @@ django_settings_module = "config.settings"
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "config.settings"
-testpaths = ["tests"]
+testpaths = ["tests", "../scripts/passport-generator"]
 norecursedirs = [
     "*.egg",
     ".*",

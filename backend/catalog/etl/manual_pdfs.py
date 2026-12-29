@@ -49,10 +49,13 @@ and attach as extra ProductFile rows — they do not replace instructions::
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import re
+import stat
 import unicodedata
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -64,6 +67,7 @@ from django.db.models.functions import Lower
 from catalog.etl.file_refresh import refresh_product_file
 from catalog.etl.sku_variant import parse_hva_code
 from catalog.models import SKU, ProductFile
+from catalog.validators import MAX_PRODUCT_FILE_SIZE_BYTES
 
 logger = logging.getLogger(__name__)
 
@@ -346,6 +350,46 @@ def _manual_title(match: ManualMatch) -> str:
     return f"Инструкция DA{match.torque_nm}FU ({label})"
 
 
+def _read_verified_pdf_bytes(
+    path: Path,
+    *,
+    manuals_dir: Path | None,
+    expected_sha256: Mapping[str, str] | None,
+) -> bytes:
+    """Read regular PDF bytes with non-blocking open, size cap, and optional sha256 pin."""
+    rel = str(path)
+    expected: str | None = None
+    if expected_sha256 is not None:
+        if manuals_dir is None:
+            raise ValueError("manuals_dir is required when expected_sha256 is provided")
+        rel = unicodedata.normalize("NFC", path.relative_to(manuals_dir).as_posix())
+        expected = expected_sha256.get(rel)
+        if expected is None:
+            raise ValueError(f"Unverified PDF path outside verified set: {rel}")
+
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(os.fspath(path), flags)
+    except OSError as exc:
+        raise ValueError(f"TOCTOU open failed for {rel}: {exc.strerror or exc}") from exc
+    with os.fdopen(fd, "rb") as fh:
+        st = os.fstat(fh.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"TOCTOU non-regular file for {rel}")
+        if st.st_size > MAX_PRODUCT_FILE_SIZE_BYTES:
+            raise ValueError(f"TOCTOU oversize PDF for {rel}: {st.st_size} bytes")
+        payload = fh.read(MAX_PRODUCT_FILE_SIZE_BYTES + 1)
+    if len(payload) > MAX_PRODUCT_FILE_SIZE_BYTES:
+        raise ValueError(f"TOCTOU oversize PDF while reading {rel}")
+    if expected is not None:
+        actual = hashlib.sha256(payload).hexdigest()
+        if actual != expected:
+            raise ValueError(
+                f"TOCTOU sha256 mismatch for {rel}: actual={actual[:12]} != verified={expected[:12]}",
+            )
+    return payload
+
+
 def _upsert_manual_matches(
     matches: list[ManualMatch],
     warnings: list[str],
@@ -353,6 +397,8 @@ def _upsert_manual_matches(
     title_for: Callable[[ManualMatch], str],
     dry_run: bool,
     find_existing: Callable[[SKU, ManualMatch, str], ProductFile | None] | None = None,
+    manuals_dir: Path | None = None,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """One ProductFile upsert loop for every manual series.
 
@@ -383,7 +429,11 @@ def _upsert_manual_matches(
 
     with transaction.atomic():
         for match in matches:
-            payload = match.path.read_bytes()
+            payload = _read_verified_pdf_bytes(
+                match.path,
+                manuals_dir=manuals_dir,
+                expected_sha256=expected_sha256,
+            )
             title = title_for(match)
             basename = _storage_basename(match.path)
             if not publishable_pdf(basename, payload):
@@ -431,18 +481,27 @@ def attach_dafu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for DAFU SKUs from local PDFs.
 
     Args:
         manuals_dir: Path to ``_инструкции-pdf``.
         dry_run: When True, compute the plan without writing.
+        expected_sha256: Optional ``{rel_path: sha256}`` map from verification.
 
     Returns:
         Summary counters and warning list.
     """
     matches, warnings = discover_dafu_manuals(manuals_dir)
-    return _upsert_manual_matches(matches, warnings, title_for=_manual_title, dry_run=dry_run)
+    return _upsert_manual_matches(
+        matches,
+        warnings,
+        title_for=_manual_title,
+        dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
+    )
 
 
 def ensure_dafu_spring_category(*, dry_run: bool = False) -> dict[str, Any]:
@@ -573,6 +632,7 @@ def attach_safu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for SAFU SKUs from local PDFs."""
     matches, warnings = discover_safu_manuals(manuals_dir)
@@ -581,6 +641,8 @@ def attach_safu_manuals(
         warnings,
         title_for=lambda m: f"Инструкция SA{m.torque_nm}FU (DS/DST)",
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
 
 
@@ -663,6 +725,7 @@ def attach_safqu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for SAFQU SKUs from local PDFs."""
     matches, warnings = discover_safqu_manuals(manuals_dir)
@@ -671,6 +734,8 @@ def attach_safqu_manuals(
         warnings,
         title_for=lambda m: f"Инструкция SA{m.torque_nm}FQU (DS/DST)",
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
 
 
@@ -740,6 +805,7 @@ def attach_dafqu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for DAFQU SKUs from local PDFs."""
     matches, warnings = discover_dafqu_manuals(manuals_dir)
@@ -748,6 +814,8 @@ def attach_dafqu_manuals(
         warnings,
         title_for=lambda m: f"Инструкция DA{m.torque_nm}FQU (D/DS)",
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
 
 
@@ -970,25 +1038,42 @@ def _attach_matches(
     warnings: list[str],
     *,
     dry_run: bool,
+    manuals_dir: Path | None = None,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Shared ProductFile upsert for DAMU/DAMQU manual matches."""
-    return _upsert_manual_matches(matches, warnings, title_for=_damu_damqu_title, dry_run=dry_run)
+    return _upsert_manual_matches(
+        matches,
+        warnings,
+        title_for=_damu_damqu_title,
+        dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
+    )
 
 
 def attach_damu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for DAMU SKUs from English PDFs."""
     matches, warnings = discover_damu_manuals(manuals_dir)
-    return _attach_matches(matches, warnings, dry_run=dry_run)
+    return _attach_matches(
+        matches,
+        warnings,
+        dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
+    )
 
 
 def attach_damqu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for DAMQU SKUs from English PDFs."""
     matches, warnings = discover_damqu_manuals(manuals_dir)
@@ -1018,7 +1103,13 @@ def attach_damqu_manuals(
             f"DAMQU24 D/DS: fallback PDF {fallback.name} → {missing_24_d}",
         )
 
-    return _attach_matches(matches, warnings, dry_run=dry_run)
+    return _attach_matches(
+        matches,
+        warnings,
+        dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
+    )
 
 
 _DAMQU_EDITION_TAIL = re.compile(
@@ -1248,6 +1339,7 @@ def attach_samu_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for SAMU SKUs."""
     matches, warnings = discover_samu_manuals(manuals_dir)
@@ -1257,6 +1349,8 @@ def attach_samu_manuals(
         title_for=lambda m: _samu_manual_title(m.torque_nm),
         find_existing=lambda sku, m, _title: _find_samu_instruction_file(sku, m.torque_nm),
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
     summary["renamed_titles"] = rename_legacy_samu_manual_titles(dry_run=dry_run)
     return summary
@@ -1362,6 +1456,7 @@ def attach_hvd_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for matching HVD SKUs."""
     matches, warnings = discover_hvd_manuals(manuals_dir)
@@ -1370,6 +1465,8 @@ def attach_hvd_manuals(
         warnings,
         title_for=lambda m: f"Инструкция HVD-{m.torque_nm}F ({'SX' if m.kind.endswith('sx') else 'S/ST'})",
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
 
 
@@ -1472,6 +1569,7 @@ def attach_hva_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for matching HVA SKUs."""
     matches, warnings = discover_hva_manuals(manuals_dir)
@@ -1480,6 +1578,8 @@ def attach_hva_manuals(
         warnings,
         title_for=lambda m: f"Инструкция HVA-{m.kind.upper()}",
         dry_run=dry_run,
+        manuals_dir=manuals_dir,
+        expected_sha256=expected_sha256,
     )
 
 
@@ -1578,6 +1678,7 @@ def attach_br_adapter_manuals(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update ProductFile datasheets for BR-M / BR-ML from local PDFs.
 
@@ -1586,6 +1687,7 @@ def attach_br_adapter_manuals(
     Args:
         manuals_dir: Path to ``_инструкции-pdf``.
         dry_run: Plan only.
+        expected_sha256: Optional ``{rel_path: sha256}`` map from verification.
 
     Returns:
         Summary counters and warning list.
@@ -1607,7 +1709,11 @@ def attach_br_adapter_manuals(
 
     with transaction.atomic():
         for match in matches:
-            payload = match.path.read_bytes()
+            payload = _read_verified_pdf_bytes(
+                match.path,
+                manuals_dir=manuals_dir,
+                expected_sha256=expected_sha256,
+            )
             basename = _BR_STORAGE_BASENAME.get(match.title, _storage_basename(match.path))
             for code in match.sku_codes:
                 sku = code_to_sku.get(code.casefold())
@@ -1724,6 +1830,7 @@ def attach_product_passports(
     manuals_dir: Path,
     *,
     dry_run: bool = False,
+    expected_sha256: Mapping[str, str] | None = None,
 ) -> dict[str, Any]:
     """Create/update per-SKU passport ProductFiles without touching manuals.
 
@@ -1759,7 +1866,11 @@ def attach_product_passports(
                 continue
             title = _passport_title(sku.sku_code)
             basename = _passport_storage_basename(sku.sku_code)
-            payload = match.path.read_bytes()
+            payload = _read_verified_pdf_bytes(
+                match.path,
+                manuals_dir=manuals_dir,
+                expected_sha256=expected_sha256,
+            )
             existing = ProductFile.objects.filter(sku=sku, title=title).first()
             if dry_run:
                 summary["by_sku"].setdefault(sku.sku_code, []).append(title)

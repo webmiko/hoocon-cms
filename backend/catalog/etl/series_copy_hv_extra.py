@@ -620,7 +620,23 @@ def apply_hv_extra_enrichment(*, dry_run: bool = False, with_media: bool = False
                 summary["media_created"] += media.get("created", 0)
                 summary["media_updated"] += media.get("updated", 0)
 
-    manuals = attach_hva_manuals(default_manuals_dir(), dry_run=dry_run)
+    manuals_dir = default_manuals_dir()
+    if manuals_dir.is_dir():
+        from catalog.etl.pdf_verify import verify_manuals_directory
+
+        report = verify_manuals_directory(manuals_dir, series="hva")
+        if not report.ok:
+            bad = ", ".join(r.rel_path for r in report.results if r.status == "error")
+            raise ValueError(f"HVA manual PDF verification failed (fail-closed): {bad}")
+        verified_sha256 = {item.rel_path: item.sha256 for item in report.publishable_results()}
+        manuals = attach_hva_manuals(manuals_dir, dry_run=dry_run, expected_sha256=verified_sha256)
+    else:
+        manuals = {
+            "created": 0,
+            "updated": 0,
+            "skipped": 0,
+            "warnings": [f"manuals dir missing: {manuals_dir}"],
+        }
     summary["manuals"] = {
         "created": manuals.get("created", 0),
         "updated": manuals.get("updated", 0),

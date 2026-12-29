@@ -63,11 +63,46 @@ while [[ $# -gt 0 ]]; do
   shift
 done
 
-if [[ -f "${ROOT}/.local/deploy.env" ]]; then
-  # shellcheck disable=SC1091
+_CALLER_VARS=(
+  SSH_HOST
+  DEPLOY_PATH
+  DOCKER_PLATFORM
+  REGISTRY
+  IMAGE_NAME
+  DEPLOY_IMAGE
+  SMOKE_HOST
+  DEPLOY_APPLY_NGINX
+  MANUALS_SYNC
+  MANUALS_DIR
+  WWW_MANUALS
+  MANUALS_SETTLE_SEC
+  MANUALS_ALLOWLIST
+  MANUALS_INSTRUCTIONS_MANIFEST
+  MANUALS_PASSPORTS_MANIFEST
+  MANUALS_STATE_DIR
+  MANUALS_PYTHON
+)
+_SAVED_SET=()
+_SAVED_VAL=()
+for _v in "${_CALLER_VARS[@]}"; do
+  if [[ -n "${!_v:-}" ]]; then
+    _SAVED_SET+=("${_v}")
+    _SAVED_VAL+=("${!_v}")
+  fi
+done
+
+_DEPLOY_ENV="${DEPLOY_ENV_FILE:-${ROOT}/.local/deploy.env}"
+if [[ -f "${_DEPLOY_ENV}" ]]; then
+  # shellcheck disable=SC1090
   set -a
-  source "${ROOT}/.local/deploy.env"
+  source "${_DEPLOY_ENV}"
   set +a
+fi
+
+if [[ ${#_SAVED_SET[@]} -gt 0 ]]; then
+  for _i in "${!_SAVED_SET[@]}"; do
+    export "${_SAVED_SET[_i]}=${_SAVED_VAL[_i]}"
+  done
 fi
 
 SSH_HOST="${SSH_HOST:-hoocon-prod}"
@@ -225,7 +260,7 @@ fi
 # ── 7. Manual PDFs (_инструкции-pdf нет в git/CI — только с этой машины) ──
 if [[ "${MANUALS_SYNC:-1}" == "1" && -d "${MANUALS_DIR:-${ROOT}/_инструкции-pdf}" ]]; then
   echo "==> sync manual PDFs"
-  if ! ./scripts/sync-manual-pdfs.sh; then
+  if ! MANUALS_DEPLOY_ENV_FILE="${_DEPLOY_ENV}" ./scripts/sync-manual-pdfs.sh; then
     echo -e "${YELLOW}⚠ PDF не залиты — повтори ./scripts/sync-manual-pdfs.sh${NC}" >&2
   fi
 fi
